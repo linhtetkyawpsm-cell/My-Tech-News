@@ -1,0 +1,623 @@
+"use client";
+
+import {
+  ArrowUpRight,
+  Cpu,
+  KeyRound,
+  Link2,
+  Play,
+  PlaySquare,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  Unlock,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatArticleDate } from "@/lib/format";
+import {
+  extractYouTubeVideoId,
+  getYouTubeEmbedUrl,
+  getYouTubeThumbnail,
+  type YouTubeCategory,
+  type YouTubeSummary,
+  type YouTubeVideoItem,
+} from "@/lib/youtube";
+
+type VideoFilter = "all" | YouTubeCategory;
+
+const STORAGE_KEY = "my_tech_news_yt_summaries_v1";
+
+function loadCachedSummaries(): Record<string, YouTubeSummary> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, YouTubeSummary>;
+  } catch {
+    return {};
+  }
+}
+
+function saveCachedSummary(summary: YouTubeSummary) {
+  if (typeof window === "undefined") return;
+  try {
+    const existing = loadCachedSummaries();
+    existing[summary.videoId] = summary;
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export default function VideosClient() {
+  const playerRef = useRef<HTMLDivElement>(null);
+
+  const [videos, setVideos] = useState<YouTubeVideoItem[]>([]);
+  const [feedStatus, setFeedStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [feedRetry, setFeedRetry] = useState(0);
+  const [filter, setFilter] = useState<VideoFilter>("all");
+
+  const [urlInput, setUrlInput] = useState("");
+  const [urlError, setUrlError] = useState<string | null>(null);
+
+  const [selectedVideo, setSelectedVideo] = useState<{
+    videoId: string;
+    title?: string;
+    channel?: string;
+    description?: string | null;
+    url: string;
+  } | null>(null);
+
+  const [summaries, setSummaries] = useState<Record<string, YouTubeSummary>>({});
+  const [summarizing, setSummarizing] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [needsPinUnlock, setNeedsPinUnlock] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setSummaries(loadCachedSummaries());
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/youtube/feed")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Feed failed");
+        const data = (await response.json()) as { videos?: YouTubeVideoItem[] };
+        if (!active) return;
+        setVideos(data.videos ?? []);
+        setFeedStatus("ready");
+      })
+      .catch(() => {
+        if (active) setFeedStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [feedRetry]);
+
+  const requestSummary = useCallback(
+    async (target: {
+      videoId: string;
+      title?: string;
+      channel?: string;
+      description?: string | null;
+      url: string;
+    }) => {
+      setSummaryError(null);
+      setNeedsPinUnlock(false);
+      setSummarizing(true);
+      try {
+        const response = await fetch("/api/youtube/summarize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            videoId: target.videoId,
+            url: target.url,
+            title: target.title,
+            channel: target.channel,
+            description: target.description,
+          }),
+        });
+
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          summary?: YouTubeSummary;
+        };
+
+        if (response.status === 401) {
+          setNeedsPinUnlock(true);
+          setSummaryError(payload.error || "PIN unlock required.");
+          return;
+        }
+
+        if (!response.ok || !payload.summary) {
+          throw new Error(payload.error || "Failed to summarize video.");
+        }
+
+        saveCachedSummary(payload.summary);
+        setSummaries((prev) => ({
+          ...prev,
+          [payload.summary!.videoId]: payload.summary!,
+        }));
+      } catch (error) {
+        setSummaryError(
+          error instanceof Error ? error.message : "Failed to summarize video."
+        );
+      } finally {
+        setSummarizing(false);
+      }
+    },
+    []
+  );
+
+  function openVideo(target: {
+    videoId: string;
+    title?: string;
+    channel?: string;
+    description?: string | null;
+    url: string;
+  }) {
+    setSelectedVideo(target);
+    setSummaryError(null);
+    setNeedsPinUnlock(false);
+    playerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+    if (!summaries[target.videoId]) {
+      void requestSummary(target);
+    }
+  }
+
+  function handleUrlSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setUrlError(null);
+    const videoId = extractYouTubeVideoId(urlInput);
+    if (!videoId) {
+      setUrlError("YouTube link အမှန်ထည့်ပေးပါ (ဥပမာ youtube.com/watch?v=... သို့မဟုတ် youtu.be/...)");
+      return;
+    }
+
+    openVideo({
+      videoId,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+    });
+  }
+
+  async function handleInlinePinUnlock(event: React.FormEvent) {
+    event.preventDefault();
+    if (!pinInput.trim() || pinBusy) return;
+    setPinBusy(true);
+    setPinError(null);
+    try {
+      const response = await fetch("/api/auth/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: pinInput.trim() }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setPinError(payload.error || "Invalid PIN.");
+        return;
+      }
+      setNeedsPinUnlock(false);
+      setPinInput("");
+      setSummaryError(null);
+      if (selectedVideo) {
+        await requestSummary(selectedVideo);
+      }
+    } catch {
+      setPinError("Failed to verify PIN.");
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
+  const activeSummary = selectedVideo ? summaries[selectedVideo.videoId] ?? null : null;
+
+  const aiVideos = videos.filter((v) => v.category === "ai");
+  const deviceVideos = videos.filter((v) => v.category === "devices");
+  const filteredVideos =
+    filter === "all" ? videos : videos.filter((v) => v.category === filter);
+
+  return (
+    <section className="pt-6 pb-28 sm:pt-10 sm:pb-16">
+      {/* Page Header */}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-lime-300/25 bg-lime-300/10 px-3 py-1 text-xs font-semibold text-lime-300">
+            <PlaySquare aria-hidden="true" size={14} />
+            AI & Tech YouTube Hub
+          </div>
+          <h1 className="text-3xl font-bold tracking-[-0.03em] text-zinc-50 sm:text-5xl">
+            Watch & Summarize
+          </h1>
+          <p className="mt-1.5 text-xs text-zinc-400 sm:text-sm">
+            AI & Tech YouTuber video တွေကို App ထဲမှာပဲ ကြည့်ပြီး မြန်မာလို အနှစ်ချုပ်ဖတ်ပါ
+          </p>
+        </div>
+      </div>
+
+      {/* Paste Any YouTube URL Card */}
+      <div className="mb-7 rounded-2xl border border-lime-300/25 bg-gradient-to-br from-lime-300/[0.07] via-zinc-900/90 to-zinc-900/80 p-4 sm:p-5">
+        <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-lime-300 sm:text-sm">
+          <Link2 aria-hidden="true" size={15} />
+          YouTube Link တိုက်ရိုက်ထည့်ပြီး ကြည့် + မြန်မာ Summary ထုတ်မယ်
+        </div>
+        <form onSubmit={handleUrlSubmit} className="flex flex-col gap-2.5 sm:flex-row">
+          <label htmlFor="yt-url-input" className="sr-only">
+            YouTube video URL
+          </label>
+          <input
+            id="yt-url-input"
+            type="text"
+            value={urlInput}
+            onChange={(event) => {
+              setUrlInput(event.target.value);
+              if (urlError) setUrlError(null);
+            }}
+            placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
+            className="h-11 flex-1 rounded-xl border border-zinc-800 bg-zinc-950/90 px-4 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-lime-300/75"
+          />
+          <button
+            type="submit"
+            disabled={!urlInput.trim()}
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-lime-300 px-5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-lime-200 active:scale-[0.98] disabled:opacity-50"
+          >
+            <Sparkles aria-hidden="true" size={16} />
+            Watch & Summarize
+          </button>
+        </form>
+        {urlError && (
+          <p role="alert" className="mt-2.5 text-xs text-amber-300">
+            {urlError}
+          </p>
+        )}
+      </div>
+
+      {/* In-App Video Player + Burmese Summary Panel */}
+      <div ref={playerRef} className="scroll-mt-20">
+        {selectedVideo && (
+          <div className="mb-10 overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/80 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-800/80 px-4 py-3 sm:px-6">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-lime-300">
+                  {activeSummary?.channel || selectedVideo.channel || "YouTube Video"}
+                </p>
+                <p className="truncate text-sm font-semibold text-zinc-100">
+                  {activeSummary?.title || selectedVideo.title || selectedVideo.videoId}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <a
+                  href={selectedVideo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-lime-300 hover:text-lime-300"
+                >
+                  YouTube
+                  <ArrowUpRight aria-hidden="true" size={13} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setSelectedVideo(null)}
+                  aria-label="Close video player"
+                  className="grid size-8 place-items-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100"
+                >
+                  <X aria-hidden="true" size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Embedded YouTube Preview */}
+            <div className="relative aspect-video w-full bg-black">
+              <iframe
+                key={selectedVideo.videoId}
+                src={getYouTubeEmbedUrl(selectedVideo.videoId)}
+                title={activeSummary?.title || selectedVideo.title || "YouTube video player"}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                className="absolute inset-0 size-full border-0"
+              />
+            </div>
+
+            {/* Burmese Summary Area */}
+            <div className="p-4 sm:p-6">
+              {needsPinUnlock && (
+                <div className="mb-4 rounded-2xl border border-lime-300/30 bg-zinc-950/90 p-4">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-lime-300">
+                    <KeyRound aria-hidden="true" size={15} />
+                    မြန်မာ Summary ထုတ်ဖို့ PIN Unlock လုပ်ပါ
+                  </div>
+                  <form onSubmit={handleInlinePinUnlock} className="mt-3 flex gap-2">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      value={pinInput}
+                      onChange={(event) => setPinInput(event.target.value)}
+                      placeholder="Enter PIN"
+                      className="h-10 flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 text-sm outline-none focus:border-lime-300"
+                    />
+                    <button
+                      type="submit"
+                      disabled={pinBusy || !pinInput.trim()}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-lime-300 px-4 text-sm font-semibold text-zinc-950 hover:bg-lime-200 disabled:opacity-50"
+                    >
+                      <Unlock aria-hidden="true" size={14} />
+                      Unlock
+                    </button>
+                  </form>
+                  {pinError && <p className="mt-2 text-xs text-amber-300">{pinError}</p>}
+                </div>
+              )}
+
+              {summarizing ? (
+                <div role="status" className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-5">
+                  <div className="flex items-center gap-2 text-sm font-medium text-lime-300">
+                    <Sparkles aria-hidden="true" size={16} className="motion-safe:animate-pulse" />
+                    Video ထဲက အကြောင်းအရာတွေကို မြန်မာဘာသာဖြင့် အနှစ်ချုပ်နေပါသည်...
+                  </div>
+                  <div className="h-4 w-full rounded bg-zinc-800 motion-safe:animate-pulse" />
+                  <div className="h-4 w-11/12 rounded bg-zinc-800 motion-safe:animate-pulse" />
+                  <div className="h-4 w-4/5 rounded bg-zinc-800 motion-safe:animate-pulse" />
+                </div>
+              ) : summaryError && !needsPinUnlock ? (
+                <div role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+                  <p>{summaryError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void requestSummary(selectedVideo)}
+                    className="mt-2.5 inline-flex items-center gap-1.5 font-semibold text-lime-300 underline underline-offset-4"
+                  >
+                    <RefreshCw aria-hidden="true" size={14} />
+                    ပြန်စမ်းကြည့်မယ်
+                  </button>
+                </div>
+              ) : activeSummary ? (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-lime-300/30 bg-lime-300/10 px-3 py-1 text-xs font-semibold text-lime-300">
+                      <Sparkles aria-hidden="true" size={13} />
+                      မြန်မာဘာသာ Video အနှစ်ချုပ်
+                    </span>
+                    <span className="text-[11px] text-zinc-400">
+                      Source:{" "}
+                      {activeSummary.source_type === "transcript"
+                        ? "Full Transcript"
+                        : activeSummary.source_type === "video"
+                          ? "Gemini Video AI"
+                          : "Video Info"}
+                    </span>
+                  </div>
+
+                  <h2 className="text-xl leading-[1.5] font-bold text-zinc-50 sm:text-2xl">
+                    {activeSummary.title_mm}
+                  </h2>
+
+                  <div className="rounded-2xl border border-lime-300/20 bg-lime-300/[0.06] p-4">
+                    <p className="text-xs font-semibold tracking-wide text-lime-300 uppercase">
+                      Bottom Line
+                    </p>
+                    <p className="mt-1.5 text-[15px] leading-[1.85] font-medium text-zinc-100">
+                      {activeSummary.takeaway_mm}
+                    </p>
+                  </div>
+
+                  <div>
+                    <h3 className="mb-2.5 text-sm font-semibold text-lime-300">
+                      အဓိက ပြောသွားတဲ့ အချက်များ
+                    </h3>
+                    <ul className="space-y-2.5 text-[15px] leading-[1.9] text-zinc-200">
+                      {activeSummary.key_points_mm.map((point, index) => (
+                        <li key={index} className="flex gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="mt-2.5 size-1.5 shrink-0 rounded-full bg-lime-300"
+                          />
+                          <span>{point}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="space-y-4 border-t border-zinc-800/80 pt-4 text-[15.5px] leading-[1.95] text-zinc-200">
+                    {activeSummary.summary_mm
+                      .split(/\n{2,}/)
+                      .map((p) => p.trim())
+                      .filter(Boolean)
+                      .map((paragraph, idx) => (
+                        <p key={idx}>{paragraph}</p>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Filter Chips */}
+      <div
+        role="group"
+        aria-label="YouTube categories"
+        className="no-scrollbar mb-6 flex gap-2 overflow-x-auto border-b border-zinc-800/80 pb-4"
+      >
+        {(
+          [
+            { id: "all", label: "All YouTubers" },
+            { id: "ai", label: "AI & Dev" },
+            { id: "devices", label: "Tech & Devices" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={filter === item.id}
+            onClick={() => setFilter(item.id)}
+            className={`shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${
+              filter === item.id
+                ? "border-lime-300 bg-lime-300 text-zinc-950"
+                : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Curated AI & Tech YouTubers Grid */}
+      {feedStatus === "loading" ? (
+        <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <span className="sr-only">Loading YouTube videos</span>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              aria-hidden="true"
+              className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse"
+            />
+          ))}
+        </div>
+      ) : feedStatus === "error" ? (
+        <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+          <p className="text-zinc-300">Couldn’t load YouTube channel videos.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setFeedStatus("loading");
+              setFeedRetry((n) => n + 1);
+            }}
+            className="mt-3 font-medium text-lime-300 underline underline-offset-4"
+          >
+            Try again
+          </button>
+        </div>
+      ) : filter === "all" ? (
+        <div className="space-y-10">
+          {aiVideos.length > 0 && (
+            <div>
+              <h2 className="mb-4 inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
+                <span className="grid size-7 place-items-center rounded-lg border border-lime-300/30 bg-lime-300/10 text-lime-300">
+                  <Cpu aria-hidden="true" size={15} />
+                </span>
+                AI & Dev YouTubers
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {aiVideos.map((video) => (
+                  <VideoCard
+                    key={video.videoId}
+                    video={video}
+                    hasSummary={Boolean(summaries[video.videoId])}
+                    active={selectedVideo?.videoId === video.videoId}
+                    onSelect={() => openVideo(video)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {deviceVideos.length > 0 && (
+            <div>
+              <h2 className="mb-4 inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
+                <span className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200">
+                  <Smartphone aria-hidden="true" size={15} />
+                </span>
+                Tech & Devices YouTubers
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {deviceVideos.map((video) => (
+                  <VideoCard
+                    key={video.videoId}
+                    video={video}
+                    hasSummary={Boolean(summaries[video.videoId])}
+                    active={selectedVideo?.videoId === video.videoId}
+                    onSelect={() => openVideo(video)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredVideos.map((video) => (
+            <VideoCard
+              key={video.videoId}
+              video={video}
+              hasSummary={Boolean(summaries[video.videoId])}
+              active={selectedVideo?.videoId === video.videoId}
+              onSelect={() => openVideo(video)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function VideoCard({
+  video,
+  hasSummary,
+  active,
+  onSelect,
+}: {
+  video: YouTubeVideoItem;
+  hasSummary: boolean;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const date = formatArticleDate(video.publishedAt);
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`group flex min-w-0 flex-col overflow-hidden rounded-2xl border text-left transition-all active:scale-[0.99] ${
+        active
+          ? "border-lime-300 bg-zinc-900 shadow-[0_0_24px_rgba(190,242,100,0.12)]"
+          : "border-zinc-800/90 bg-zinc-900/70 hover:border-zinc-600"
+      }`}
+    >
+      <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={video.thumbnail || getYouTubeThumbnail(video.videoId)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-zinc-950/80 via-transparent to-transparent"
+        />
+        <span className="absolute right-3 bottom-3 grid size-10 place-items-center rounded-full bg-lime-300 text-zinc-950 shadow-lg transition-transform group-hover:scale-110">
+          <Play aria-hidden="true" size={17} className="ml-0.5 fill-current" />
+        </span>
+        <span className="absolute bottom-3 left-3 rounded-full border border-zinc-700/70 bg-zinc-950/80 px-2.5 py-1 text-[11px] font-semibold text-zinc-100 backdrop-blur-md">
+          {video.channel}
+        </span>
+      </div>
+
+      <div className="flex flex-1 flex-col p-4">
+        <h3 className="line-clamp-2 text-[15px] leading-snug font-semibold text-zinc-100 group-hover:text-lime-200">
+          {video.title}
+        </h3>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-zinc-400">
+          <span>{date ? date.label : "Recent"}</span>
+          <span className="inline-flex items-center gap-1 font-semibold text-lime-300">
+            <Sparkles aria-hidden="true" size={12} />
+            {hasSummary ? "MM Ready" : "MM Summary"}
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+}
