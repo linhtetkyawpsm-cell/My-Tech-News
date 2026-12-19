@@ -1,4 +1,5 @@
-export type YouTubeCategory = "ai" | "devices";
+export type YouTubeCategory = "ai" | "devices" | "myanmar";
+export type YouTubeSummaryMode = "summary" | "full";
 
 export interface YouTubeChannel {
   id: string;
@@ -6,16 +7,26 @@ export interface YouTubeChannel {
   category: YouTubeCategory;
 }
 
-// AI & Tech YouTubers first, followed by Devices & Tech channels
+// AI & Tech YouTubers first, then Devices & Tech, then Myanmar Tech YouTubers
 export const YOUTUBE_CHANNELS: readonly YouTubeChannel[] = [
+  // AI & Dev
   { id: "UCsBjURrPoezykLs9EqgamOA", name: "Fireship", category: "ai" },
   { id: "UChpleBmo18P08aKCIgti38g", name: "Matt Wolfe", category: "ai" },
   { id: "UCNJ1Ymd5yFuUPtn21xtRbbw", name: "AI Explained", category: "ai" },
   { id: "UCbfYPyITQ-7l4upoX8nvctg", name: "Two Minute Papers", category: "ai" },
+
+  // Global Tech & Devices
   { id: "UCBJycsmduvYEL83R_U4JriQ", name: "MKBHD", category: "devices" },
   { id: "UCVYamHliCI9rw1tHR1xbkfw", name: "Dave2D", category: "devices" },
   { id: "UCddiUEpeqJcYeBxX1IVBKvQ", name: "The Verge", category: "devices" },
   { id: "UCXuqSBlHAE6Xw-yeJA0Tunw", name: "Linus Tech Tips", category: "devices" },
+
+  // Myanmar Tech YouTubers
+  { id: "UCP235oUhop0rvk7wuJTjx6A", name: "TBH Labs", category: "myanmar" },
+  { id: "UCjyXBwpjAiT_mr2T2D8EPHg", name: "MyTech Myanmar", category: "myanmar" },
+  { id: "UCNtaeUC1jZUf2vR94zMnwxw", name: "MMTR", category: "myanmar" },
+  { id: "UCjisr0H_Q-9IgnzxxyoZs9w", name: "Creative Coder Myanmar", category: "myanmar" },
+  { id: "UCDM9VKzj-MH923Si4ZT7Jkw", name: "Tech X", category: "myanmar" },
 ];
 
 export interface YouTubeVideoItem {
@@ -30,14 +41,21 @@ export interface YouTubeVideoItem {
   url: string;
 }
 
+export interface YouTubeFullSection {
+  heading_mm: string;
+  content_mm: string;
+}
+
 export interface YouTubeSummary {
   videoId: string;
+  mode: YouTubeSummaryMode;
   title: string;
   channel: string;
   title_mm: string;
   summary_mm: string;
   key_points_mm: string[];
   takeaway_mm: string;
+  sections_mm?: YouTubeFullSection[];
   source_type: "transcript" | "video" | "metadata";
 }
 

@@ -7,6 +7,7 @@ import { summarizeYouTubeVideoInBurmese } from "@/lib/youtube-server";
 const requestSchema = z.object({
   url: z.string().optional(),
   videoId: z.string().optional(),
+  mode: z.enum(["summary", "full"]).optional().default("summary"),
   title: z.string().max(300).optional(),
   channel: z.string().max(150).optional(),
   description: z.string().max(4000).nullable().optional(),
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
 
   const candidate = parsed.data.videoId || parsed.data.url || "";
   const videoId = extractYouTubeVideoId(candidate);
+  const mode = parsed.data.mode;
 
   if (!videoId) {
     return NextResponse.json(
@@ -44,7 +46,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const cached = summaryCache.get(videoId);
+  const cacheKey = `${videoId}:${mode}`;
+  const cached = summaryCache.get(cacheKey);
   if (cached) {
     return NextResponse.json({ cached: true, summary: cached });
   }
@@ -52,12 +55,13 @@ export async function POST(request: Request) {
   try {
     const summary = await summarizeYouTubeVideoInBurmese({
       videoId,
+      mode,
       title: parsed.data.title,
       channel: parsed.data.channel,
       description: parsed.data.description,
     });
 
-    summaryCache.set(videoId, summary);
+    summaryCache.set(cacheKey, summary);
 
     return NextResponse.json({ cached: false, summary });
   } catch (error) {

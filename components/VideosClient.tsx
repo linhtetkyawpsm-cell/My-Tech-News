@@ -3,6 +3,8 @@
 import {
   ArrowUpRight,
   Cpu,
+  FileText,
+  Globe,
   KeyRound,
   Link2,
   Play,
@@ -21,12 +23,17 @@ import {
   getYouTubeThumbnail,
   type YouTubeCategory,
   type YouTubeSummary,
+  type YouTubeSummaryMode,
   type YouTubeVideoItem,
 } from "@/lib/youtube";
 
 type VideoFilter = "all" | YouTubeCategory;
 
-const STORAGE_KEY = "my_tech_news_yt_summaries_v1";
+const STORAGE_KEY = "my_tech_news_yt_summaries_v2";
+
+function summaryCacheKey(videoId: string, mode: YouTubeSummaryMode) {
+  return `${videoId}:${mode}`;
+}
 
 function loadCachedSummaries(): Record<string, YouTubeSummary> {
   if (typeof window === "undefined") return {};
@@ -43,7 +50,7 @@ function saveCachedSummary(summary: YouTubeSummary) {
   if (typeof window === "undefined") return;
   try {
     const existing = loadCachedSummaries();
-    existing[summary.videoId] = summary;
+    existing[summaryCacheKey(summary.videoId, summary.mode)] = summary;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
   } catch {
     // Ignore storage quota errors
@@ -69,6 +76,7 @@ export default function VideosClient() {
     url: string;
   } | null>(null);
 
+  const [summaryMode, setSummaryMode] = useState<YouTubeSummaryMode>("summary");
   const [summaries, setSummaries] = useState<Record<string, YouTubeSummary>>({});
   const [summarizing, setSummarizing] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
@@ -106,13 +114,16 @@ export default function VideosClient() {
   }, [feedRetry]);
 
   const requestSummary = useCallback(
-    async (target: {
-      videoId: string;
-      title?: string;
-      channel?: string;
-      description?: string | null;
-      url: string;
-    }) => {
+    async (
+      target: {
+        videoId: string;
+        title?: string;
+        channel?: string;
+        description?: string | null;
+        url: string;
+      },
+      mode: YouTubeSummaryMode
+    ) => {
       setSummaryError(null);
       setNeedsPinUnlock(false);
       setSummarizing(true);
@@ -123,6 +134,7 @@ export default function VideosClient() {
           body: JSON.stringify({
             videoId: target.videoId,
             url: target.url,
+            mode,
             title: target.title,
             channel: target.channel,
             description: target.description,
@@ -147,7 +159,8 @@ export default function VideosClient() {
         saveCachedSummary(payload.summary);
         setSummaries((prev) => ({
           ...prev,
-          [payload.summary!.videoId]: payload.summary!,
+          [summaryCacheKey(payload.summary!.videoId, payload.summary!.mode)]:
+            payload.summary!,
         }));
       } catch (error) {
         setSummaryError(
@@ -160,20 +173,32 @@ export default function VideosClient() {
     []
   );
 
-  function openVideo(target: {
-    videoId: string;
-    title?: string;
-    channel?: string;
-    description?: string | null;
-    url: string;
-  }) {
+  function openVideo(
+    target: {
+      videoId: string;
+      title?: string;
+      channel?: string;
+      description?: string | null;
+      url: string;
+    },
+    initialMode: YouTubeSummaryMode = "summary"
+  ) {
     setSelectedVideo(target);
+    setSummaryMode(initialMode);
     setSummaryError(null);
     setNeedsPinUnlock(false);
     playerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
-    if (!summaries[target.videoId]) {
-      void requestSummary(target);
+    if (!summaries[summaryCacheKey(target.videoId, initialMode)]) {
+      void requestSummary(target, initialMode);
+    }
+  }
+
+  function handleSwitchMode(nextMode: YouTubeSummaryMode) {
+    setSummaryMode(nextMode);
+    if (!selectedVideo) return;
+    if (!summaries[summaryCacheKey(selectedVideo.videoId, nextMode)] && !summarizing) {
+      void requestSummary(selectedVideo, nextMode);
     }
   }
 
@@ -182,14 +207,19 @@ export default function VideosClient() {
     setUrlError(null);
     const videoId = extractYouTubeVideoId(urlInput);
     if (!videoId) {
-      setUrlError("YouTube link အမှန်ထည့်ပေးပါ (ဥပမာ youtube.com/watch?v=... သို့မဟုတ် youtu.be/...)");
+      setUrlError(
+        "YouTube link အမှန်ထည့်ပေးပါ (ဥပမာ youtube.com/watch?v=... သို့မဟုတ် youtu.be/...)"
+      );
       return;
     }
 
-    openVideo({
-      videoId,
-      url: `https://www.youtube.com/watch?v=${videoId}`,
-    });
+    openVideo(
+      {
+        videoId,
+        url: `https://www.youtube.com/watch?v=${videoId}`,
+      },
+      "summary"
+    );
   }
 
   async function handleInlinePinUnlock(event: React.FormEvent) {
@@ -212,7 +242,7 @@ export default function VideosClient() {
       setPinInput("");
       setSummaryError(null);
       if (selectedVideo) {
-        await requestSummary(selectedVideo);
+        await requestSummary(selectedVideo, summaryMode);
       }
     } catch {
       setPinError("Failed to verify PIN.");
@@ -221,9 +251,12 @@ export default function VideosClient() {
     }
   }
 
-  const activeSummary = selectedVideo ? summaries[selectedVideo.videoId] ?? null : null;
+  const activeSummary = selectedVideo
+    ? summaries[summaryCacheKey(selectedVideo.videoId, summaryMode)] ?? null
+    : null;
 
   const aiVideos = videos.filter((v) => v.category === "ai");
+  const myanmarVideos = videos.filter((v) => v.category === "myanmar");
   const deviceVideos = videos.filter((v) => v.category === "devices");
   const filteredVideos =
     filter === "all" ? videos : videos.filter((v) => v.category === filter);
@@ -235,13 +268,13 @@ export default function VideosClient() {
         <div>
           <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-lime-300/25 bg-lime-300/10 px-3 py-1 text-xs font-semibold text-lime-300">
             <PlaySquare aria-hidden="true" size={14} />
-            AI & Tech YouTube Hub
+            AI · Tech · Myanmar YouTube Hub
           </div>
           <h1 className="text-3xl font-bold tracking-[-0.03em] text-zinc-50 sm:text-5xl">
             Watch & Summarize
           </h1>
           <p className="mt-1.5 text-xs text-zinc-400 sm:text-sm">
-            AI & Tech YouTuber video တွေကို App ထဲမှာပဲ ကြည့်ပြီး မြန်မာလို အနှစ်ချုပ်ဖတ်ပါ
+            AI, Global Tech & မြန်မာ Tech YouTuber video တွေကို App ထဲမှာပဲ ကြည့်ပြီး မြန်မာလို အတိုချုပ် / တစ်ပုဒ်လုံးစာ ဖတ်ပါ
           </p>
         </div>
       </div>
@@ -329,6 +362,38 @@ export default function VideosClient() {
               />
             </div>
 
+            {/* Quick Summary vs Full Version Mode Switcher */}
+            <div className="border-b border-zinc-800/80 bg-zinc-950/50 px-4 py-3 sm:px-6">
+              <div className="flex items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-1">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode("summary")}
+                  aria-pressed={summaryMode === "summary"}
+                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:text-sm ${
+                    summaryMode === "summary"
+                      ? "bg-zinc-800 text-lime-300 shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <Sparkles aria-hidden="true" size={14} />
+                  အတိုချုပ် (Summary)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode("full")}
+                  aria-pressed={summaryMode === "full"}
+                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:text-sm ${
+                    summaryMode === "full"
+                      ? "bg-lime-300 text-zinc-950 shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <FileText aria-hidden="true" size={14} />
+                  တစ်ပုဒ်လုံးစာ (Full Version)
+                </button>
+              </div>
+            </div>
+
             {/* Burmese Summary Area */}
             <div className="p-4 sm:p-6">
               {needsPinUnlock && (
@@ -360,21 +425,30 @@ export default function VideosClient() {
               )}
 
               {summarizing ? (
-                <div role="status" className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-5">
+                <div
+                  role="status"
+                  className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-5"
+                >
                   <div className="flex items-center gap-2 text-sm font-medium text-lime-300">
                     <Sparkles aria-hidden="true" size={16} className="motion-safe:animate-pulse" />
-                    Video ထဲက အကြောင်းအရာတွေကို မြန်မာဘာသာဖြင့် အနှစ်ချုပ်နေပါသည်...
+                    {summaryMode === "full"
+                      ? "Video တစ်ပုဒ်လုံးစာ အသေးစိတ် (Full Version) ကို မြန်မာလို ရေးသားနေပါသည်..."
+                      : "Video ထဲက အကြောင်းအရာတွေကို မြန်မာဘာသာဖြင့် အနှစ်ချုပ်နေပါသည်..."}
                   </div>
                   <div className="h-4 w-full rounded bg-zinc-800 motion-safe:animate-pulse" />
                   <div className="h-4 w-11/12 rounded bg-zinc-800 motion-safe:animate-pulse" />
+                  <div className="h-4 w-5/6 rounded bg-zinc-800 motion-safe:animate-pulse" />
                   <div className="h-4 w-4/5 rounded bg-zinc-800 motion-safe:animate-pulse" />
                 </div>
               ) : summaryError && !needsPinUnlock ? (
-                <div role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200"
+                >
                   <p>{summaryError}</p>
                   <button
                     type="button"
-                    onClick={() => void requestSummary(selectedVideo)}
+                    onClick={() => void requestSummary(selectedVideo, summaryMode)}
                     className="mt-2.5 inline-flex items-center gap-1.5 font-semibold text-lime-300 underline underline-offset-4"
                   >
                     <RefreshCw aria-hidden="true" size={14} />
@@ -385,8 +459,17 @@ export default function VideosClient() {
                 <div className="space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-lime-300/30 bg-lime-300/10 px-3 py-1 text-xs font-semibold text-lime-300">
-                      <Sparkles aria-hidden="true" size={13} />
-                      မြန်မာဘာသာ Video အနှစ်ချုပ်
+                      {summaryMode === "full" ? (
+                        <>
+                          <FileText aria-hidden="true" size={13} />
+                          တစ်ပုဒ်လုံးစာ အသေးစိတ် (Full Version)
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles aria-hidden="true" size={13} />
+                          မြန်မာဘာသာ Video အတိုချုပ်
+                        </>
+                      )}
                     </span>
                     <span className="text-[11px] text-zinc-400">
                       Source:{" "}
@@ -428,6 +511,36 @@ export default function VideosClient() {
                     </ul>
                   </div>
 
+                  {/* Full Version Detailed Section-by-Section Breakdown */}
+                  {summaryMode === "full" &&
+                    Array.isArray(activeSummary.sections_mm) &&
+                    activeSummary.sections_mm.length > 0 && (
+                      <div className="space-y-4 border-t border-zinc-800/80 pt-5">
+                        <h3 className="text-sm font-semibold text-lime-300">
+                          အပိုင်းလိုက် အသေးစိတ် ရှင်းလင်းချက်
+                        </h3>
+                        <div className="space-y-3.5">
+                          {activeSummary.sections_mm.map((sec, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-2xl border border-zinc-800/90 bg-zinc-950/65 p-4 sm:p-5"
+                            >
+                              <h4 className="flex items-start gap-2.5 text-base leading-[1.55] font-bold text-zinc-50">
+                                <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md bg-lime-300/15 text-xs font-bold text-lime-300">
+                                  {idx + 1}
+                                </span>
+                                <span>{sec.heading_mm}</span>
+                              </h4>
+                              <p className="mt-2.5 text-[15.5px] leading-[1.95] text-zinc-300">
+                                {sec.content_mm}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Narrative Summary */}
                   <div className="space-y-4 border-t border-zinc-800/80 pt-4 text-[15.5px] leading-[1.95] text-zinc-200">
                     {activeSummary.summary_mm
                       .split(/\n{2,}/)
@@ -437,6 +550,18 @@ export default function VideosClient() {
                         <p key={idx}>{paragraph}</p>
                       ))}
                   </div>
+
+                  {/* CTA to expand to Full Version when in Quick Summary mode */}
+                  {summaryMode === "summary" && (
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchMode("full")}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl border border-lime-300/35 bg-lime-300/10 px-5 py-3.5 text-sm font-semibold text-lime-200 transition-colors hover:bg-lime-300/20 active:scale-[0.99]"
+                    >
+                      <FileText aria-hidden="true" size={16} />
+                      တစ်ပုဒ်လုံးစာ အသေးစိတ် ဖတ်မယ် (Full Version)
+                    </button>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -444,17 +569,18 @@ export default function VideosClient() {
         )}
       </div>
 
-      {/* Filter Chips */}
+      {/* Category Filter Chips */}
       <div
         role="group"
         aria-label="YouTube categories"
-        className="no-scrollbar mb-6 flex gap-2 overflow-x-auto border-b border-zinc-800/80 pb-4"
+        className="no-scrollbar -mx-5 mb-6 flex gap-2 overflow-x-auto border-b border-zinc-800/80 px-5 pb-4 sm:mx-0 sm:px-0"
       >
         {(
           [
             { id: "all", label: "All YouTubers" },
             { id: "ai", label: "AI & Dev" },
-            { id: "devices", label: "Tech & Devices" },
+            { id: "myanmar", label: "မြန်မာ Tech" },
+            { id: "devices", label: "Global Tech & Devices" },
           ] as const
         ).map((item) => (
           <button
@@ -462,9 +588,9 @@ export default function VideosClient() {
             type="button"
             aria-pressed={filter === item.id}
             onClick={() => setFilter(item.id)}
-            className={`shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${
+            className={`shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition-all active:scale-95 sm:text-sm ${
               filter === item.id
-                ? "border-lime-300 bg-lime-300 text-zinc-950"
+                ? "border-lime-300 bg-lime-300 text-zinc-950 shadow-[0_0_18px_rgba(190,242,100,0.18)]"
                 : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
             }`}
           >
@@ -473,7 +599,7 @@ export default function VideosClient() {
         ))}
       </div>
 
-      {/* Curated AI & Tech YouTubers Grid */}
+      {/* Curated YouTubers Grid */}
       {feedStatus === "loading" ? (
         <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <span className="sr-only">Loading YouTube videos</span>
@@ -501,20 +627,33 @@ export default function VideosClient() {
         </div>
       ) : filter === "all" ? (
         <div className="space-y-10">
+          {/* 1. AI & Dev First */}
           {aiVideos.length > 0 && (
             <div>
-              <h2 className="mb-4 inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
-                <span className="grid size-7 place-items-center rounded-lg border border-lime-300/30 bg-lime-300/10 text-lime-300">
-                  <Cpu aria-hidden="true" size={15} />
-                </span>
-                AI & Dev YouTubers
-              </h2>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <h2 className="inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
+                  <span className="grid size-7 place-items-center rounded-lg border border-lime-300/30 bg-lime-300/10 text-lime-300">
+                    <Cpu aria-hidden="true" size={15} />
+                  </span>
+                  AI & Dev YouTubers
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setFilter("ai")}
+                  className="text-xs font-semibold text-lime-300 hover:underline"
+                >
+                  See all →
+                </button>
+              </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {aiVideos.map((video) => (
+                {aiVideos.slice(0, 6).map((video) => (
                   <VideoCard
                     key={video.videoId}
                     video={video}
-                    hasSummary={Boolean(summaries[video.videoId])}
+                    hasSummary={Boolean(
+                      summaries[summaryCacheKey(video.videoId, "summary")] ||
+                        summaries[summaryCacheKey(video.videoId, "full")]
+                    )}
                     active={selectedVideo?.videoId === video.videoId}
                     onSelect={() => openVideo(video)}
                   />
@@ -523,20 +662,68 @@ export default function VideosClient() {
             </div>
           )}
 
-          {deviceVideos.length > 0 && (
+          {/* 2. Myanmar Tech YouTubers */}
+          {myanmarVideos.length > 0 && (
             <div>
-              <h2 className="mb-4 inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
-                <span className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200">
-                  <Smartphone aria-hidden="true" size={15} />
-                </span>
-                Tech & Devices YouTubers
-              </h2>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <h2 className="inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
+                  <span className="grid size-7 place-items-center rounded-lg border border-amber-300/30 bg-amber-300/10 text-amber-300">
+                    <Globe aria-hidden="true" size={15} />
+                  </span>
+                  မြန်မာ Tech YouTubers
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setFilter("myanmar")}
+                  className="text-xs font-semibold text-amber-300 hover:underline"
+                >
+                  See all →
+                </button>
+              </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {deviceVideos.map((video) => (
+                {myanmarVideos.slice(0, 6).map((video) => (
                   <VideoCard
                     key={video.videoId}
                     video={video}
-                    hasSummary={Boolean(summaries[video.videoId])}
+                    hasSummary={Boolean(
+                      summaries[summaryCacheKey(video.videoId, "summary")] ||
+                        summaries[summaryCacheKey(video.videoId, "full")]
+                    )}
+                    active={selectedVideo?.videoId === video.videoId}
+                    onSelect={() => openVideo(video)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Global Tech & Devices */}
+          {deviceVideos.length > 0 && (
+            <div>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <h2 className="inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
+                  <span className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200">
+                    <Smartphone aria-hidden="true" size={15} />
+                  </span>
+                  Global Tech & Devices
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setFilter("devices")}
+                  className="text-xs font-semibold text-zinc-300 hover:text-lime-300"
+                >
+                  See all →
+                </button>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {deviceVideos.slice(0, 6).map((video) => (
+                  <VideoCard
+                    key={video.videoId}
+                    video={video}
+                    hasSummary={Boolean(
+                      summaries[summaryCacheKey(video.videoId, "summary")] ||
+                        summaries[summaryCacheKey(video.videoId, "full")]
+                    )}
                     active={selectedVideo?.videoId === video.videoId}
                     onSelect={() => openVideo(video)}
                   />
@@ -551,7 +738,10 @@ export default function VideosClient() {
             <VideoCard
               key={video.videoId}
               video={video}
-              hasSummary={Boolean(summaries[video.videoId])}
+              hasSummary={Boolean(
+                summaries[summaryCacheKey(video.videoId, "summary")] ||
+                  summaries[summaryCacheKey(video.videoId, "full")]
+              )}
               active={selectedVideo?.videoId === video.videoId}
               onSelect={() => openVideo(video)}
             />

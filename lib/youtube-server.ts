@@ -1,13 +1,29 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import type { YouTubeSummary } from "./youtube";
+import type { YouTubeSummary, YouTubeSummaryMode } from "./youtube";
 
-const summaryOutputSchema = z.object({
+const quickSummarySchema = z.object({
   title_mm: z.string().min(1),
   summary_mm: z.string().min(1),
   key_points_mm: z.array(z.string().min(1)).min(1).max(6),
   takeaway_mm: z.string().min(1),
+});
+
+const fullSummarySchema = z.object({
+  title_mm: z.string().min(1),
+  summary_mm: z.string().min(1),
+  key_points_mm: z.array(z.string().min(1)).min(1).max(8),
+  takeaway_mm: z.string().min(1),
+  sections_mm: z
+    .array(
+      z.object({
+        heading_mm: z.string().min(1),
+        content_mm: z.string().min(1),
+      })
+    )
+    .min(1)
+    .max(8),
 });
 
 function parseJsonResponse(text: string | undefined): unknown {
@@ -47,7 +63,6 @@ export async function fetchYouTubeMetadataAndTranscript(videoId: string): Promis
   let description: string | null = null;
   let transcript: string | null = null;
 
-  // 1. Fetch reliable metadata via YouTube oEmbed
   try {
     const oembedRes = await fetch(
       `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`,
@@ -65,14 +80,13 @@ export async function fetchYouTubeMetadataAndTranscript(videoId: string): Promis
     // Non-fatal
   }
 
-  // 2. Fetch watch page to extract description and caption tracks
   try {
     const pageRes = await fetch(watchUrl, {
       signal: AbortSignal.timeout(10_000),
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Language": "en-US,en;q=0.9,my;q=0.8",
       },
     });
 
@@ -98,6 +112,7 @@ export async function fetchYouTubeMetadataAndTranscript(videoId: string): Promis
           }[];
 
           const preferred =
+            tracks.find((t) => t.languageCode === "my") ??
             tracks.find((t) => t.languageCode === "en" && t.kind !== "asr") ??
             tracks.find((t) => t.languageCode?.startsWith("en")) ??
             tracks[0];
@@ -115,7 +130,7 @@ export async function fetchYouTubeMetadataAndTranscript(videoId: string): Promis
               }
               const joined = parts.join(" ").trim();
               if (joined.length >= 80) {
-                transcript = joined.slice(0, 16_000);
+                transcript = joined.slice(0, 24_000);
               }
             }
           }
@@ -131,8 +146,45 @@ export async function fetchYouTubeMetadataAndTranscript(videoId: string): Promis
   return { title, channel, description, transcript };
 }
 
+function buildRules(mode: YouTubeSummaryMode): string {
+  if (mode === "full") {
+    return [
+      "You are a Burmese tech creator writing a FULL, COMPREHENSIVE Burmese breakdown of a YouTube tech/AI video (whether the original video is in English or Burmese) so the reader understands everything discussed from start to finish without missing any key detail.",
+      "Rules:",
+      "- Write naturally in modern, conversational Burmese as if one tech-savvy friend is thoroughly explaining the entire video to another.",
+      "- Keep established technical terms, product names, chip names, AI model names, and acronyms (e.g., API, LLM, GPU, NPU, iOS, MacBook, OpenAI, Gemini, Claude, Benchmark) in English inline with Burmese sentences.",
+      "- In sections_mm, break the entire video down into 4 to 7 clear, ordered sections (each with heading_mm and detailed multi-sentence content_mm covering specs, arguments, comparisons, demos, pros/cons, and examples mentioned).",
+      "- In key_points_mm, provide 5 to 7 concise key takeaways.",
+      "- In summary_mm, write a well-structured overview (2-3 paragraphs separated by \\n\\n).",
+      "- In takeaway_mm, write 1 clear bottom-line conclusion.",
+      "- Return ONLY valid JSON matching this exact shape:",
+      '{ "title_mm": "...", "summary_mm": "...", "key_points_mm": ["...", "..."], "takeaway_mm": "...", "sections_mm": [{ "heading_mm": "...", "content_mm": "..." }] }',
+    ].join("\n");
+  }
+
+  return [
+    "You are a Burmese tech creator summarizing a YouTube tech/AI video (whether the original video is in English or Burmese) into natural, modern, conversational Burmese.",
+    "Rules:",
+    "- Write naturally as if one tech-savvy friend is explaining what this YouTuber talked about in the video.",
+    "- Keep established technical terms, product names, chip names, AI model names, and acronyms (e.g., API, LLM, GPU, NPU, iOS, MacBook, OpenAI, Gemini, Claude) in English inline with Burmese sentences.",
+    "- Separate paragraphs in summary_mm with double newlines (\\n\\n) for easy mobile reading.",
+    "- Provide 3 to 5 clear bullet points in key_points_mm covering the main ideas from the video.",
+    "- Provide 1 concise bottom-line sentence in takeaway_mm.",
+    "- Return ONLY valid JSON matching this exact shape:",
+    '{ "title_mm": "...", "summary_mm": "Paragraph 1...\\n\\nParagraph 2...", "key_points_mm": ["...", "...", "..."], "takeaway_mm": "..." }',
+  ].join("\n");
+}
+
+function validateOutput(raw: unknown, mode: YouTubeSummaryMode) {
+  if (mode === "full") {
+    return fullSummarySchema.parse(raw);
+  }
+  return quickSummarySchema.parse(raw);
+}
+
 export async function summarizeYouTubeVideoInBurmese(input: {
   videoId: string;
+  mode?: YouTubeSummaryMode;
   title?: string;
   channel?: string;
   description?: string | null;
@@ -144,6 +196,7 @@ export async function summarizeYouTubeVideoInBurmese(input: {
     throw new Error("GEMINI_API_KEY and GEMINI_MODEL are required.");
   }
 
+  const mode: YouTubeSummaryMode = input.mode ?? "summary";
   const meta = await fetchYouTubeMetadataAndTranscript(input.videoId);
   const title = input.title || meta.title;
   const channel = input.channel || meta.channel;
@@ -151,20 +204,9 @@ export async function summarizeYouTubeVideoInBurmese(input: {
   const watchUrl = `https://www.youtube.com/watch?v=${input.videoId}`;
 
   const ai = new GoogleGenAI({ apiKey });
+  const baseRules = buildRules(mode);
 
-  const baseRules = [
-    "You are a Burmese tech creator summarizing a YouTube tech/AI video into natural, modern, conversational Burmese.",
-    "Rules:",
-    "- Write naturally as if one tech-savvy friend is explaining what this YouTuber talked about in the video.",
-    "- Keep established technical terms, product names, chip names, AI model names, and acronyms (e.g., API, LLM, GPU, NPU, iOS, MacBook, OpenAI, Gemini, Claude) in English inline with Burmese sentences.",
-    "- Separate paragraphs in summary_mm with double newlines (\\n\\n) for easy mobile reading.",
-    "- Provide 3 to 5 clear bullet points in key_points_mm covering the main ideas from the video.",
-    "- Provide 1 concise bottom-line sentence in takeaway_mm.",
-    "- Return ONLY valid JSON matching this exact shape:",
-    '{ "title_mm": "...", "summary_mm": "Paragraph 1...\\n\\nParagraph 2...", "key_points_mm": ["...", "...", "..."], "takeaway_mm": "..." }',
-  ].join("\n");
-
-  // Strategy 1: Transcript available (fastest & most accurate)
+  // Strategy 1: Transcript available
   if (meta.transcript) {
     const prompt = [
       baseRules,
@@ -180,9 +222,10 @@ export async function summarizeYouTubeVideoInBurmese(input: {
       config: { responseMimeType: "application/json" },
     });
 
-    const parsed = summaryOutputSchema.parse(parseJsonResponse(response.text));
+    const parsed = validateOutput(parseJsonResponse(response.text), mode);
     return {
       videoId: input.videoId,
+      mode,
       title,
       channel,
       ...parsed,
@@ -201,21 +244,24 @@ export async function summarizeYouTubeVideoInBurmese(input: {
             mimeType: "video/mp4",
           },
         },
-        `${baseRules}\n\nChannel: ${channel}\nVideo Title: ${title}\nWatch and summarize what the speaker explains in this video.`,
+        `${baseRules}\n\nChannel: ${channel}\nVideo Title: ${title}\nWatch and ${
+          mode === "full" ? "create a full section-by-section breakdown of" : "summarize"
+        } what the speaker explains in this video.`,
       ],
       config: { responseMimeType: "application/json" },
     });
 
-    const parsed = summaryOutputSchema.parse(parseJsonResponse(response.text));
+    const parsed = validateOutput(parseJsonResponse(response.text), mode);
     return {
       videoId: input.videoId,
+      mode,
       title,
       channel,
       ...parsed,
       source_type: "video",
     };
   } catch {
-    // Fall through to metadata + description summary
+    // Fall through to metadata + description
   }
 
   // Strategy 3: Title + description fallback
@@ -234,9 +280,10 @@ export async function summarizeYouTubeVideoInBurmese(input: {
     config: { responseMimeType: "application/json" },
   });
 
-  const parsed = summaryOutputSchema.parse(parseJsonResponse(response.text));
+  const parsed = validateOutput(parseJsonResponse(response.text), mode);
   return {
     videoId: input.videoId,
+    mode,
     title,
     channel,
     ...parsed,
