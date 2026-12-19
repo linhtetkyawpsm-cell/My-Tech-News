@@ -79,6 +79,47 @@ export async function translateArticleToBurmese(input: {
   return translationSchema.parse(parsed);
 }
 
+export async function translateFullArticleToBurmese(input: {
+  title: string;
+  summary_en: string | null;
+  content_en: string | null;
+  source: string;
+  category: NewsCategory;
+}): Promise<TranslationResult> {
+  const { ai, model } = getGeminiClient();
+
+  const body = (input.content_en || input.summary_en || "").slice(0, 14_000);
+
+  const prompt = [
+    "You are a Burmese tech journalist translating a FULL English tech news article into natural, modern, conversational Burmese so the reader can read the entire story comfortably without visiting the English site.",
+    "Rules:",
+    "- Translate ALL key details, paragraphs, quotes, and technical points from the article — do NOT shorten it into a 2-sentence blurb.",
+    "- Separate translated paragraphs cleanly with double newlines (\\n\\n) inside summary_mm for comfortable mobile reading.",
+    "- Use natural, modern conversational Burmese (not robotic word-for-word translation).",
+    "- Keep established technical terms, product names, chip names, and acronyms (e.g., API, LLM, GPU, NPU, OLED, Open-source, Benchmark, iOS, MacBook, iPhone) in English inline with Burmese sentences.",
+    "- Stick strictly to facts present in the source text. Do NOT invent specs, dates, or prices.",
+    "- Also provide 3 concise takeaway bullets in bullets_mm.",
+    "- Return ONLY valid JSON matching this exact shape:",
+    '{ "title_mm": "...", "summary_mm": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...", "bullets_mm": ["ဘာဖြစ်တာလဲ: ...", "ဘာကြောင့် အရေးကြီးတာလဲ: ...", "ဘယ်သူတွေအတွက် သက်ရောက်မှုရှိလဲ: ..."] }',
+    "",
+    `Source: ${input.source}`,
+    `Category: ${input.category}`,
+    `Title: ${input.title}`,
+    body ? `Full Article Content:\n${body}` : "Content: (Only title available)",
+  ].join("\n");
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: prompt,
+    config: {
+      responseMimeType: "application/json",
+    },
+  });
+
+  const parsed = parseJsonResponse(response.text);
+  return translationSchema.parse(parsed);
+}
+
 const techTermsSchema = z.object({
   terms: z
     .array(

@@ -1,6 +1,14 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Hash, Search, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Cpu,
+  Hash,
+  Search,
+  Smartphone,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { matchTrackedKeywords } from "@/lib/format";
@@ -8,29 +16,39 @@ import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type { NewsCategory } from "@/lib/types";
 import ArticleCard, { type FeedArticle } from "./ArticleCard";
 
+// AI & Tech prioritized first, then Devices & Others
 const CATEGORY_LABELS = {
   all: "All",
-  tracked: "Tracked",
+  ai: "AI & Software",
+  general: "General Tech & Dev",
   mobile: "Mobile & Phones",
   apple: "Apple & Mac",
   gadgets: "Gadgets & Electronics",
-  ai: "AI & Software",
-  general: "General Tech & Dev",
+  tracked: "Tracked",
 } satisfies Record<NewsCategory | "all" | "tracked", string>;
 
 type Category = keyof typeof CATEGORY_LABELS;
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[];
 const PAGE_SIZE = 10;
+const ARTICLE_SELECT =
+  "id,title,title_mm,summary_en,summary_mm,url,image_url,source,category,published_at,is_bookmarked";
+
 const feedConfigured = Boolean(
   process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 );
 
 type FeedResult =
   | { key: string; status: "error" }
-  | { key: string; status: "ready"; articles: FeedArticle[]; hasNext: boolean };
+  | {
+      key: string;
+      status: "ready";
+      articles: FeedArticle[];
+      aiTechArticles?: FeedArticle[];
+      deviceArticles?: FeedArticle[];
+      hasNext: boolean;
+    };
 
 function quoteSearchTerm(term: string) {
-  // PostgreSQL's ***= prefix treats the entire regex pattern as literal text.
   const escaped = term.replace(/[\\"]/g, "\\$&");
   return `"***=${escaped}"`;
 }
@@ -76,14 +94,18 @@ export default function FeedClient() {
   }, []);
 
   const term = search.trim();
+  const isCuratedHome = page === 0 && category === "all" && !term;
   const keywordsKey = category === "tracked" ? trackedKeywords.join("|") : "";
   const key = JSON.stringify([category, term, page, retry, keywordsKey]);
   const current = result?.key === key ? result : null;
   const pending =
     feedConfigured &&
     (current === null || (category === "tracked" && !keywordsLoaded));
+
   const articles = current?.status === "ready" ? current.articles : [];
-  const featured = page === 0 && category === "all" && !term;
+  const aiTechArticles = current?.status === "ready" ? current.aiTechArticles ?? [] : [];
+  const deviceArticles = current?.status === "ready" ? current.deviceArticles ?? [] : [];
+
   const heading = term
     ? "Search results"
     : category === "all"
@@ -105,10 +127,50 @@ export default function FeedClient() {
         }
 
         const client = createSupabaseBrowserClient();
+
+        // Curated Home: show AI & Tech first, then Devices & Gadgets
+        if (isCuratedHome) {
+          const [aiTechRes, devicesRes] = await Promise.all([
+            client
+              .from("news_articles")
+              .select(ARTICLE_SELECT)
+              .in("category", ["ai", "general"])
+              .order("published_at", { ascending: false, nullsFirst: false })
+              .order("id", { ascending: false })
+              .limit(7)
+              .abortSignal(controller.signal),
+            client
+              .from("news_articles")
+              .select(ARTICLE_SELECT)
+              .in("category", ["mobile", "apple", "gadgets"])
+              .order("published_at", { ascending: false, nullsFirst: false })
+              .order("id", { ascending: false })
+              .limit(7)
+              .abortSignal(controller.signal),
+          ]);
+
+          if (controller.signal.aborted) return;
+          if (aiTechRes.error) throw aiTechRes.error;
+          if (devicesRes.error) throw devicesRes.error;
+
+          const aiRows = (aiTechRes.data ?? []) as FeedArticle[];
+          const deviceRows = (devicesRes.data ?? []) as FeedArticle[];
+
+          setResult({
+            key,
+            status: "ready",
+            articles: [...aiRows.slice(0, 6), ...deviceRows.slice(0, 6)],
+            aiTechArticles: aiRows.slice(0, 6),
+            deviceArticles: deviceRows.slice(0, 6),
+            hasNext: aiRows.length > 6 || deviceRows.length > 6,
+          });
+          return;
+        }
+
         const offset = page * PAGE_SIZE;
         let query = client
           .from("news_articles")
-          .select("id,title,summary_en,url,image_url,source,category,published_at,is_bookmarked")
+          .select(ARTICLE_SELECT)
           .order("published_at", { ascending: false, nullsFirst: false })
           .order("id", { ascending: false })
           .range(offset, offset + PAGE_SIZE);
@@ -132,11 +194,12 @@ export default function FeedClient() {
         if (controller.signal.aborted) return;
         if (error) throw error;
 
+        const rows = (data ?? []) as FeedArticle[];
         setResult({
           key,
           status: "ready",
-          articles: (data as FeedArticle[]).slice(0, PAGE_SIZE),
-          hasNext: data.length > PAGE_SIZE,
+          articles: rows.slice(0, PAGE_SIZE),
+          hasNext: rows.length > PAGE_SIZE,
         });
       } catch {
         if (!controller.signal.aborted) setResult({ key, status: "error" });
@@ -147,7 +210,7 @@ export default function FeedClient() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [category, key, keywordsLoaded, page, term, trackedKeywords]);
+  }, [category, isCuratedHome, key, keywordsLoaded, page, term, trackedKeywords]);
 
   function changeSearch(value: string) {
     setSearch(value);
@@ -161,11 +224,24 @@ export default function FeedClient() {
 
   return (
     <>
-      <div className="grid gap-5 pt-10 pb-7 sm:pt-14 md:grid-cols-[1fr_minmax(16rem,24rem)] md:items-end">
-        <h1 className="text-4xl font-semibold leading-none tracking-[-0.045em] sm:text-5xl">Today in tech</h1>
+      <div className="grid gap-4 pt-6 pb-5 sm:pt-10 sm:pb-7 md:grid-cols-[1fr_minmax(16rem,24rem)] md:items-end">
+        <div>
+          <h1 className="text-3xl font-bold leading-tight tracking-[-0.03em] text-zinc-50 sm:text-5xl">
+            Today in tech
+          </h1>
+          <p className="mt-1.5 text-xs text-zinc-400 sm:text-sm">
+            AI & Tech news first · မြန်မာ / English အပြည့်အစုံ ဖတ်နိုင်ပါသည်
+          </p>
+        </div>
+
         <div role="search" className="relative">
-          <label htmlFor="feed-search" className="sr-only">Search articles</label>
-          <Search aria-hidden="true" className="pointer-events-none absolute top-3.5 left-3.5 size-5 text-zinc-400" />
+          <label htmlFor="feed-search" className="sr-only">
+            Search articles
+          </label>
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-3 left-3.5 size-5 text-zinc-400"
+          />
           <input
             id="feed-search"
             ref={searchRef}
@@ -173,8 +249,8 @@ export default function FeedClient() {
             maxLength={200}
             value={search}
             onChange={(event) => changeSearch(event.target.value)}
-            placeholder="Search articles"
-            className="h-12 w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-11 pr-11 text-base outline-none placeholder:text-zinc-400 focus:border-lime-300/75"
+            placeholder="Search AI, MacBook, chips..."
+            className="h-11 w-full rounded-2xl border border-zinc-800/90 bg-zinc-900/80 pl-11 pr-11 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-lime-300/75 sm:h-12 sm:text-base"
           />
           {search && (
             <button
@@ -184,7 +260,7 @@ export default function FeedClient() {
                 searchRef.current?.focus();
               }}
               aria-label="Clear search"
-              className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-zinc-400 hover:text-zinc-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-300"
+              className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-2xl text-zinc-400 hover:text-zinc-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-300"
             >
               <X aria-hidden="true" size={18} />
             </button>
@@ -192,7 +268,12 @@ export default function FeedClient() {
         </div>
       </div>
 
-      <div role="group" aria-label="Article categories" className="flex max-w-full gap-2 overflow-x-auto border-b border-zinc-800 px-0.5 pt-0.5 pb-4">
+      {/* Scrollable Category Chips */}
+      <div
+        role="group"
+        aria-label="Article categories"
+        className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto border-b border-zinc-800/80 px-5 pt-0.5 pb-4 sm:mx-0 sm:px-0.5"
+      >
         {CATEGORIES.map((value) => (
           <button
             key={value}
@@ -202,29 +283,47 @@ export default function FeedClient() {
               setCategory(value);
               setPage(0);
             }}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-medium outline-lime-300 focus-visible:outline-2 ${category === value ? "border-lime-300 bg-lime-300 text-zinc-950" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"}`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold outline-lime-300 transition-all active:scale-95 focus-visible:outline-2 sm:px-4 sm:py-2.5 sm:text-sm ${
+              category === value
+                ? "border-lime-300 bg-lime-300 text-zinc-950 shadow-[0_0_20px_rgba(190,242,100,0.18)]"
+                : "border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+            }`}
           >
-            {value === "tracked" && <Hash aria-hidden="true" size={14} />}
+            {value === "tracked" && <Hash aria-hidden="true" size={13} />}
             {CATEGORY_LABELS[value]}
           </button>
         ))}
       </div>
 
-      <section aria-labelledby="feed-heading" aria-busy={pending} className="mt-7">
-        <h2 id="feed-heading" ref={headingRef} tabIndex={-1} className="mb-4 text-xl font-semibold tracking-tight">{heading}</h2>
+      <section aria-labelledby="feed-heading" aria-busy={pending} className="mt-6 sm:mt-7">
+        <h2
+          id="feed-heading"
+          ref={headingRef}
+          tabIndex={-1}
+          className={isCuratedHome ? "sr-only" : "mb-4 text-xl font-semibold tracking-tight"}
+        >
+          {heading}
+        </h2>
+
         {!feedConfigured ? (
           <p role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 text-zinc-300">
             Connect Supabase to load your news feed.
           </p>
         ) : pending ? (
-          <div role="status">
+          <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <span className="sr-only">Loading articles</span>
-            <div aria-hidden="true" className="h-52 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse" />
+            <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse sm:col-span-2 lg:col-span-3" />
+            <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse" />
+            <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse" />
           </div>
         ) : current?.status === "error" ? (
           <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
             <p className="text-zinc-300">Couldn’t load articles.</p>
-            <button type="button" className="mt-3 font-medium text-lime-300 underline underline-offset-4" onClick={() => setRetry((value) => value + 1)}>
+            <button
+              type="button"
+              className="mt-3 font-medium text-lime-300 underline underline-offset-4"
+              onClick={() => setRetry((value) => value + 1)}
+            >
               Try again
             </button>
           </div>
@@ -244,14 +343,91 @@ export default function FeedClient() {
               "No articles in this feed yet."
             )}
           </p>
+        ) : isCuratedHome ? (
+          <div className="space-y-10">
+            {/* Section 1: AI & Tech First */}
+            {aiTechArticles.length > 0 && (
+              <div>
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h3 className="inline-flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
+                    <span className="grid size-7 place-items-center rounded-lg border border-lime-300/30 bg-lime-300/10 text-lime-300">
+                      <Cpu aria-hidden="true" size={15} />
+                    </span>
+                    AI & Tech
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategory("ai");
+                      setPage(0);
+                    }}
+                    className="text-xs font-semibold text-lime-300 hover:underline"
+                  >
+                    See all AI →
+                  </button>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {aiTechArticles.map((article, index) => (
+                    <div
+                      key={article.id}
+                      className={index === 0 ? "grid sm:col-span-2 lg:col-span-3" : "grid min-w-0"}
+                    >
+                      <ArticleCard
+                        article={article}
+                        categoryLabel={CATEGORY_LABELS[article.category]}
+                        featured={index === 0}
+                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Section 2: Devices & Other Information */}
+            {deviceArticles.length > 0 && (
+              <div>
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h3 className="inline-flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
+                    <span className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200">
+                      <Smartphone aria-hidden="true" size={15} />
+                    </span>
+                    Devices & Gadgets
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategory("mobile");
+                      setPage(0);
+                    }}
+                    className="text-xs font-semibold text-zinc-300 hover:text-lime-300"
+                  >
+                    Phones & Apple →
+                  </button>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {deviceArticles.map((article) => (
+                    <div key={article.id} className="grid min-w-0">
+                      <ArticleCard
+                        article={article}
+                        categoryLabel={CATEGORY_LABELS[article.category]}
+                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {articles.map((article, index) => (
-              <div key={article.id} className={featured && index === 0 ? "grid sm:col-span-2 lg:col-span-3" : "grid min-w-0"}>
+            {articles.map((article) => (
+              <div key={article.id} className="grid min-w-0">
                 <ArticleCard
                   article={article}
                   categoryLabel={CATEGORY_LABELS[article.category]}
-                  featured={featured && index === 0}
                   matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
                 />
               </div>
@@ -265,16 +441,16 @@ export default function FeedClient() {
               type="button"
               disabled={page === 0}
               onClick={() => changePage(page - 1)}
-              className="flex items-center gap-1 rounded-lg border border-zinc-700 px-3 py-2 font-medium hover:border-lime-300 disabled:opacity-40"
+              className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 font-medium hover:border-lime-300 disabled:opacity-40"
             >
               <ChevronLeft aria-hidden="true" size={16} /> Previous
             </button>
-            <span className="text-zinc-400">Page {page + 1}</span>
+            <span className="text-xs font-medium text-zinc-400">Page {page + 1}</span>
             <button
               type="button"
               disabled={!current.hasNext}
               onClick={() => changePage(page + 1)}
-              className="flex items-center gap-1 rounded-lg border border-zinc-700 px-3 py-2 font-medium hover:border-lime-300 disabled:opacity-40"
+              className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 font-medium hover:border-lime-300 disabled:opacity-40"
             >
               Next <ChevronRight aria-hidden="true" size={16} />
             </button>

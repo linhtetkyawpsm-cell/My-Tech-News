@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Noto_Sans_Myanmar } from "next/font/google";
 import type { ReactNode } from "react";
+import MobileBottomNav from "@/components/MobileBottomNav";
 import NavHeader from "@/components/NavHeader";
 import "./globals.css";
 
@@ -40,9 +41,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       lang="en"
       className={`${inter.variable} ${notoSansMyanmar.variable} dark`}
     >
-      <body className="min-h-dvh bg-zinc-950 font-sans text-zinc-100 antialiased">
+      <body className="min-h-dvh bg-zinc-950 font-sans text-zinc-100 antialiased selection:bg-lime-300 selection:text-zinc-950">
         <NavHeader />
         {children}
+        <MobileBottomNav />
       </body>
     </html>
   );

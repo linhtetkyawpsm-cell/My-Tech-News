@@ -147,7 +147,7 @@ export default function SettingsClient() {
   }
 
   return (
-    <section className="mx-auto max-w-2xl pt-8 pb-16 sm:pt-12">
+    <section className="mx-auto max-w-2xl pt-6 pb-28 sm:pt-12 sm:pb-16">
       <div className="mb-8 flex items-center gap-3">
         <span className="grid size-10 place-items-center rounded-xl border border-lime-300/25 bg-lime-300/10 text-lime-300">
           <Settings aria-hidden="true" size={20} />

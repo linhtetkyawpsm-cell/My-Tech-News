@@ -36,7 +36,7 @@ export default function SavedClient() {
         const client = createSupabaseBrowserClient();
         let query = client
           .from("news_articles")
-          .select("id,title,summary_en,url,image_url,source,category,published_at,is_bookmarked")
+          .select("id,title,title_mm,summary_en,summary_mm,url,image_url,source,category,published_at,is_bookmarked")
           .order("published_at", { ascending: false, nullsFirst: false })
           .limit(50);
 
@@ -76,7 +76,7 @@ export default function SavedClient() {
         : "No filmed articles yet.";
 
   return (
-    <section className="pt-8 pb-16 sm:pt-12">
+    <section className="pt-6 pb-28 sm:pt-12 sm:pb-16">
       <div className="mb-6 flex items-center gap-3">
         <span className="grid size-10 place-items-center rounded-xl border border-lime-300/25 bg-lime-300/10 text-lime-300">
           <Bookmark aria-hidden="true" size={20} />
