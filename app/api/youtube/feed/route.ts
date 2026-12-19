@@ -45,10 +45,16 @@ async function fetchChannelVideos(
     const feed = await parser.parseString(xml);
 
     const items: YouTubeVideoItem[] = [];
-    for (const item of (feed.items ?? []).slice(0, 4)) {
+    for (const item of (feed.items ?? []).slice(0, 6)) {
       const videoId = item.videoId?.trim();
       const title = item.title?.trim();
       if (!videoId || !title) continue;
+
+      // Skip hashtag-only spam / AI-slop shorts titles
+      const nonHashtagText = title.replace(/#\S+/g, "").trim();
+      if (nonHashtagText.length < 6) continue;
+
+      if (items.length >= 4) break;
 
       const rawDesc = item.mediaGroup?.["media:description"]?.[0];
       const description =

@@ -21,12 +21,11 @@ export const YOUTUBE_CHANNELS: readonly YouTubeChannel[] = [
   { id: "UCddiUEpeqJcYeBxX1IVBKvQ", name: "The Verge", category: "devices" },
   { id: "UCXuqSBlHAE6Xw-yeJA0Tunw", name: "Linus Tech Tips", category: "devices" },
 
-  // Myanmar Tech YouTubers
-  { id: "UCP235oUhop0rvk7wuJTjx6A", name: "TBH Labs", category: "myanmar" },
+  // Myanmar Tech YouTubers (Verified real human influencers only)
   { id: "UCjyXBwpjAiT_mr2T2D8EPHg", name: "MyTech Myanmar", category: "myanmar" },
   { id: "UCNtaeUC1jZUf2vR94zMnwxw", name: "MMTR", category: "myanmar" },
+  { id: "UCP235oUhop0rvk7wuJTjx6A", name: "TBH Labs", category: "myanmar" },
   { id: "UCjisr0H_Q-9IgnzxxyoZs9w", name: "Creative Coder Myanmar", category: "myanmar" },
-  { id: "UCDM9VKzj-MH923Si4ZT7Jkw", name: "Tech X", category: "myanmar" },
 ];
 
 export interface YouTubeVideoItem {
