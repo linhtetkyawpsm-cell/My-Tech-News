@@ -276,7 +276,7 @@ export default function SettingsClient() {
 
           <div className="mt-5">
             {loadingKeywords ? (
-              <div className="h-10 rounded-xl bg-zinc-800/70 motion-safe:animate-pulse" />
+              <div className="shimmer-surface h-10 rounded-xl" />
             ) : keywords.length === 0 ? (
               <p className="text-sm text-zinc-400">No tracked keywords yet.</p>
             ) : (

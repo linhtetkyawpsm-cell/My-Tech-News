@@ -26,6 +26,7 @@ import {
   type YouTubeSummaryMode,
   type YouTubeVideoItem,
 } from "@/lib/youtube";
+import { CreativeAiLoader, CreativeVideoSkeleton } from "./LoadingVisuals";
 
 type VideoFilter = "all" | YouTubeCategory;
 
@@ -425,21 +426,14 @@ export default function VideosClient() {
               )}
 
               {summarizing ? (
-                <div
-                  role="status"
-                  className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-5"
-                >
-                  <div className="flex items-center gap-2 text-sm font-medium text-lime-300">
-                    <Sparkles aria-hidden="true" size={16} className="motion-safe:animate-pulse" />
-                    {summaryMode === "full"
-                      ? "Video တစ်ပုဒ်လုံးစာ အသေးစိတ် (Full Version) ကို မြန်မာလို ရေးသားနေပါသည်..."
-                      : "Video ထဲက အကြောင်းအရာတွေကို မြန်မာဘာသာဖြင့် အနှစ်ချုပ်နေပါသည်..."}
-                  </div>
-                  <div className="h-4 w-full rounded bg-zinc-800 motion-safe:animate-pulse" />
-                  <div className="h-4 w-11/12 rounded bg-zinc-800 motion-safe:animate-pulse" />
-                  <div className="h-4 w-5/6 rounded bg-zinc-800 motion-safe:animate-pulse" />
-                  <div className="h-4 w-4/5 rounded bg-zinc-800 motion-safe:animate-pulse" />
-                </div>
+                <CreativeAiLoader
+                  title={
+                    summaryMode === "full"
+                      ? "Video တစ်ပုဒ်လုံးစာ အသေးစိတ် (Full Version) ရေးသားနေပါသည်..."
+                      : "Video ထဲက အကြောင်းအရာတွေကို မြန်မာဘာသာဖြင့် အနှစ်ချုပ်နေပါသည်..."
+                  }
+                  subtitle="YouTube transcript & Gemini AI ဖြင့် စိစစ်နေပါသည်"
+                />
               ) : summaryError && !needsPinUnlock ? (
                 <div
                   role="alert"
@@ -601,16 +595,7 @@ export default function VideosClient() {
 
       {/* Curated YouTubers Grid */}
       {feedStatus === "loading" ? (
-        <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <span className="sr-only">Loading YouTube videos</span>
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              aria-hidden="true"
-              className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse"
-            />
-          ))}
-        </div>
+        <CreativeVideoSkeleton count={6} />
       ) : feedStatus === "error" ? (
         <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
           <p className="text-zinc-300">Couldn’t load YouTube channel videos.</p>

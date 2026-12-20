@@ -15,6 +15,7 @@ import { matchTrackedKeywords } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type { NewsCategory } from "@/lib/types";
 import ArticleCard, { type FeedArticle } from "./ArticleCard";
+import { CreativeFeedSkeleton } from "./LoadingVisuals";
 
 // AI & Tech prioritized first, then Devices & Others
 const CATEGORY_LABELS = {
@@ -310,12 +311,7 @@ export default function FeedClient() {
             Connect Supabase to load your news feed.
           </p>
         ) : pending ? (
-          <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <span className="sr-only">Loading articles</span>
-            <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse sm:col-span-2 lg:col-span-3" />
-            <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse" />
-            <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse" />
-          </div>
+          <CreativeFeedSkeleton featured={isCuratedHome} count={isCuratedHome ? 3 : 6} />
         ) : current?.status === "error" ? (
           <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
             <p className="text-zinc-300">Couldn’t load articles.</p>

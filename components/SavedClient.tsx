@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { CATEGORY_LABELS } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import ArticleCard, { type FeedArticle } from "./ArticleCard";
+import { CreativeFeedSkeleton } from "./LoadingVisuals";
 
 type SavedTab = "bookmarked" | "to_film" | "filmed";
 
@@ -120,11 +121,7 @@ export default function SavedClient() {
           Connect Supabase to view your saved articles.
         </p>
       ) : status === "loading" ? (
-        <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <span className="sr-only">Loading saved articles</span>
-          <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse" />
-          <div aria-hidden="true" className="h-64 rounded-2xl border border-zinc-800 bg-zinc-900 motion-safe:animate-pulse" />
-        </div>
+        <CreativeFeedSkeleton count={3} />
       ) : status === "error" ? (
         <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
           <p className="text-zinc-300">Couldn’t load saved articles.</p>

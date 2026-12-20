@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, formatArticleDate, httpUrl } from "@/lib/format";
 import type { FilmStatus, NewsArticle } from "@/lib/types";
 import CleanViewOverlay from "./CleanViewOverlay";
+import { CreativeAiLoader } from "./LoadingVisuals";
 
 type Language = "mm" | "en";
 type ReadMode = "summary" | "full";
@@ -554,10 +555,10 @@ export default function ArticleDetailClient({
 
       {/* Title */}
       {lang === "mm" && translating && !hasTranslation ? (
-        <div role="status" className="space-y-3">
+        <div role="status" className="space-y-2.5">
           <span className="sr-only">Translating article to Burmese</span>
-          <div className="h-9 w-11/12 rounded-xl bg-zinc-900 motion-safe:animate-pulse" />
-          <div className="h-8 w-2/3 rounded-xl bg-zinc-900 motion-safe:animate-pulse" />
+          <div className="shimmer-surface h-9 w-11/12 rounded-xl" />
+          <div className="shimmer-surface h-8 w-2/3 rounded-xl" />
         </div>
       ) : (
         <h1
@@ -623,19 +624,15 @@ export default function ArticleDetailClient({
       {/* Article Body */}
       {lang === "mm" ? (
         translating ? (
-          <div role="status" className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
-            <div className="flex items-center gap-2 text-sm font-medium text-lime-300">
-              <Sparkles aria-hidden="true" size={16} className="motion-safe:animate-pulse" />
-              {readMode === "full"
-                ? "ဆောင်းပါးအပြည့်အစုံကို မြန်မာဘာသာသို့ ပြန်ဆိုနေပါသည်..."
-                : "မြန်မာဘာသာသို့ ပြန်ဆိုနေပါသည်..."}
-            </div>
-            <div className="mt-4 space-y-2.5">
-              <div className="h-4 w-full rounded bg-zinc-800 motion-safe:animate-pulse" />
-              <div className="h-4 w-11/12 rounded bg-zinc-800 motion-safe:animate-pulse" />
-              <div className="h-4 w-5/6 rounded bg-zinc-800 motion-safe:animate-pulse" />
-              <div className="h-4 w-4/5 rounded bg-zinc-800 motion-safe:animate-pulse" />
-            </div>
+          <div className="mt-6">
+            <CreativeAiLoader
+              title={
+                readMode === "full"
+                  ? "ဆောင်းပါးအပြည့်အစုံကို မြန်မာဘာသာသို့ ပြန်ဆိုနေပါသည်..."
+                  : "မြန်မာဘာသာသို့ ပြန်ဆိုနေပါသည်..."
+              }
+              subtitle="Gemini AI ဖြင့် Tech စကားလုံးများ မှန်ကန်အောင် ဘာသာပြန်ပြီး Cache သိမ်းပေးနေပါသည်"
+            />
           </div>
         ) : translateError && !needsPinUnlock ? (
           <div
@@ -716,16 +713,11 @@ export default function ArticleDetailClient({
           </div>
         )
       ) : loadingFullEn ? (
-        <div role="status" className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
-          <div className="flex items-center gap-2 text-sm font-medium text-lime-300">
-            <FileText aria-hidden="true" size={16} className="motion-safe:animate-pulse" />
-            Loading full article...
-          </div>
-          <div className="mt-4 space-y-2.5">
-            <div className="h-4 w-full rounded bg-zinc-800 motion-safe:animate-pulse" />
-            <div className="h-4 w-11/12 rounded bg-zinc-800 motion-safe:animate-pulse" />
-            <div className="h-4 w-4/5 rounded bg-zinc-800 motion-safe:animate-pulse" />
-          </div>
+        <div className="mt-6">
+          <CreativeAiLoader
+            title="Loading full article in-app..."
+            subtitle="Fetching clean reader text from publisher"
+          />
         </div>
       ) : (
         <div className="mt-6 space-y-5 text-[16px] leading-[1.8] text-zinc-200 sm:text-[17px]">
@@ -788,12 +780,11 @@ export default function ArticleDetailClient({
         {termsOpen && (
           <div className="border-t border-zinc-800 px-5 py-4">
             {loadingTerms ? (
-              <div role="status" className="space-y-3">
-                <span className="sr-only">Explaining tech terms</span>
-                <div className="h-4 w-1/3 rounded bg-zinc-800 motion-safe:animate-pulse" />
-                <div className="h-4 w-full rounded bg-zinc-800 motion-safe:animate-pulse" />
-                <div className="h-4 w-4/5 rounded bg-zinc-800 motion-safe:animate-pulse" />
-              </div>
+              <CreativeAiLoader
+                compact
+                title="Tech စကားလုံးများ ရှင်းပြချက် ထုတ်နေပါသည်..."
+                subtitle="အဓိက နည်းပညာအသုံးအနှုန်း ၃–၅ ခုကို မြန်မာလို ရှင်းပြပေးနေပါသည်"
+              />
             ) : termsError ? (
               <div role="alert" className="text-sm text-amber-200">
                 <p>{termsError}</p>
