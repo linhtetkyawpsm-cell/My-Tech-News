@@ -32,7 +32,7 @@ export async function POST(
     return NextResponse.json({ error: "Article not found." }, { status: 404 });
   }
 
-  if (article.content_en && article.content_en.length >= 900) {
+  if (article.content_en && article.content_en.length >= 1500) {
     return NextResponse.json({
       cached: true,
       content_en: article.content_en,

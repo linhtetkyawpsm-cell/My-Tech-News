@@ -429,30 +429,16 @@ export default function FeedClient({
                     </button>
                   </div>
 
-                  <div
-                    className={
-                      showSplitVideos
-                        ? "grid gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
-                        : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-                    }
-                  >
+                  <div className="space-y-3">
                     {aiTechArticles.map((article, index) => (
-                      <div
+                      <ArticleCard
                         key={article.id}
-                        className={
-                          !showSplitVideos && index === 0
-                            ? "grid sm:col-span-2 lg:col-span-3"
-                            : "grid min-w-0"
-                        }
-                      >
-                        <ArticleCard
-                          article={article}
-                          categoryLabel={CATEGORY_LABELS[article.category]}
-                          featured={!showSplitVideos && index === 0}
-                          priority={index < 3}
-                          matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                        />
-                      </div>
+                        article={article}
+                        categoryLabel={CATEGORY_LABELS[article.category]}
+                        variant={index === 0 ? "hero" : "row"}
+                        priority={index < 3}
+                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                      />
                     ))}
                   </div>
                 </div>
@@ -480,42 +466,31 @@ export default function FeedClient({
                     </button>
                   </div>
 
-                  <div
-                    className={
-                      showSplitVideos
-                        ? "grid gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
-                        : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-                    }
-                  >
+                  <div className="space-y-3">
                     {deviceArticles.map((article) => (
-                      <div key={article.id} className="grid min-w-0">
-                        <ArticleCard
-                          article={article}
-                          categoryLabel={CATEGORY_LABELS[article.category]}
-                          matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                        />
-                      </div>
+                      <ArticleCard
+                        key={article.id}
+                        article={article}
+                        categoryLabel={CATEGORY_LABELS[article.category]}
+                        variant="row"
+                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                      />
                     ))}
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            <div
-              className={
-                showSplitVideos
-                  ? "grid gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
-                  : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-              }
-            >
-              {articles.map((article) => (
-                <div key={article.id} className="grid min-w-0">
-                  <ArticleCard
-                    article={article}
-                    categoryLabel={CATEGORY_LABELS[article.category]}
-                    matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                  />
-                </div>
+            <div className="space-y-3">
+              {articles.map((article, index) => (
+                <ArticleCard
+                  key={article.id}
+                  article={article}
+                  categoryLabel={CATEGORY_LABELS[article.category]}
+                  variant={index === 0 ? "hero" : "row"}
+                  priority={index < 2}
+                  matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                />
               ))}
             </div>
           )}

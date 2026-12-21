@@ -60,8 +60,8 @@ export async function POST(request: Request) {
     const hasCachedFullMm =
       hasCachedSummary &&
       typeof article.summary_mm === "string" &&
-      article.summary_mm.length >= 900 &&
-      article.summary_mm.includes("\n\n");
+      article.summary_mm.length >= 1600 &&
+      article.summary_mm.split("\n\n").length >= 3;
 
     if (mode === "summary" && hasCachedSummary) {
       return NextResponse.json({
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
       });
     }
 
-    if (mode === "full" && hasCachedFullMm && article.content_en && article.content_en.length >= 900) {
+    if (mode === "full" && hasCachedFullMm && article.content_en && article.content_en.length >= 1500) {
       return NextResponse.json({
         cached: true,
         is_full: true,
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
     }
 
     let fullContentEn = article.content_en as string | null;
-    if (mode === "full" && (!fullContentEn || fullContentEn.length < 900)) {
+    if (mode === "full" && (!fullContentEn || fullContentEn.length < 1500)) {
       const extracted = await fetchFullArticleText(article.url);
       if (extracted && extracted.length > (fullContentEn?.length ?? 0)) {
         fullContentEn = extracted;

@@ -59,7 +59,7 @@ function stripNoise(nodes: ChildNode[]): void {
       const tag = el.name.toLowerCase();
       const cls = `${el.attribs?.class ?? ""} ${el.attribs?.id ?? ""}`.toLowerCase();
       const isNoisyClass =
-        /\b(newsletter|subscribe|promo|advert|ad-slot|sidebar|related|comments|share-bar|social-share|cookie|popup|modal|author-bio|breadcrumb|recommended)\b/.test(
+        /\b(newsletter|subscribe|promo|advert|ad-slot|sidebar|related|comments|share-bar|social-share|cookie|popup|modal|author-bio|breadcrumb|recommended|most-popular|trending)\b/.test(
           cls
         );
 
@@ -76,42 +76,44 @@ function stripNoise(nodes: ChildNode[]): void {
 }
 
 function extractParagraphsFromElement(root: Element): string[] {
-  const paragraphs = DomUtils.findAll(
-    (el) => el.name === "p" || el.name === "h2" || el.name === "h3" || el.name === "li",
+  const blocks = DomUtils.findAll(
+    (el) =>
+      el.name === "p" ||
+      el.name === "h2" ||
+      el.name === "h3" ||
+      el.name === "blockquote" ||
+      el.name === "li",
     [root]
   );
 
   const lines: string[] = [];
   const seen = new Set<string>();
 
-  for (const el of paragraphs) {
-    const text = DomUtils.textContent(el)
-      .replace(/\s+/gu, " ")
-      .trim();
+  for (const el of blocks) {
+    const text = DomUtils.textContent(el).replace(/\s+/gu, " ").trim();
+    const isHeading = el.name === "h2" || el.name === "h3";
 
-    if (text.length < 35 && el.name === "p") continue;
-    if (text.length < 15) continue;
-    if (/^(sign up|subscribe|read more|follow us|advertisement|copyright|all rights reserved)/i.test(text)) {
+    if (isHeading && text.length < 8) continue;
+    if (!isHeading && text.length < 30) continue;
+    if (
+      /^(sign up|subscribe|read more|follow us|advertisement|copyright|all rights reserved|share this|comments|related articles)/i.test(
+        text
+      )
+    ) {
       continue;
     }
     if (seen.has(text)) continue;
     seen.add(text);
-    lines.push(text);
+    lines.push(isHeading ? `## ${text}` : text);
   }
 
   return lines;
 }
 
-export async function fetchFullArticleText(rawUrl: string): Promise<string | null> {
-  const safeUrl = isSafePublicUrl(rawUrl);
-  if (!safeUrl) return null;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
-
+async function fetchViaDirectHtml(safeUrl: URL): Promise<string | null> {
   try {
     const response = await fetch(safeUrl.href, {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(10_000),
       redirect: "follow",
       headers: {
         "User-Agent":
@@ -128,7 +130,7 @@ export async function fetchFullArticleText(rawUrl: string): Promise<string | nul
       return null;
     }
 
-    const html = (await response.text()).slice(0, 1_500_000);
+    const html = (await response.text()).slice(0, 1_800_000);
     const doc = parseDocument(html);
     stripNoise(doc.children);
 
@@ -137,7 +139,9 @@ export async function fetchFullArticleText(rawUrl: string): Promise<string | nul
       if (tag === "article" || tag === "main") return true;
       if (el.attribs?.role === "main") return true;
       const cls = `${el.attribs?.class ?? ""} ${el.attribs?.id ?? ""}`.toLowerCase();
-      return /\b(article-body|post-content|entry-content|story-body|article-content)\b/.test(cls);
+      return /\b(article-body|post-content|entry-content|story-body|article-content|content-body)\b/.test(
+        cls
+      );
     }, doc.children);
 
     let bestLines: string[] = [];
@@ -152,7 +156,7 @@ export async function fetchFullArticleText(rawUrl: string): Promise<string | nul
       }
     }
 
-    if (bestLength < 400) {
+    if (bestLength < 600) {
       const body = DomUtils.findOne((el) => el.name.toLowerCase() === "body", doc.children);
       if (body) {
         const bodyLines = extractParagraphsFromElement(body);
@@ -165,11 +169,64 @@ export async function fetchFullArticleText(rawUrl: string): Promise<string | nul
     }
 
     if (bestLines.length === 0) return null;
-
-    return bestLines.join("\n\n").slice(0, 18_000);
+    return bestLines.join("\n\n").slice(0, 28_000);
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+async function fetchViaJinaReader(safeUrl: URL): Promise<string | null> {
+  try {
+    const response = await fetch(`https://r.jina.ai/${safeUrl.href}`, {
+      signal: AbortSignal.timeout(12_000),
+      headers: {
+        Accept: "text/plain",
+        "X-Return-Format": "text",
+      },
+    });
+    if (!response.ok) return null;
+
+    const raw = await response.text();
+    // Strip Jina header block (Title: / URL Source: / Markdown Content:)
+    const markerIndex = raw.indexOf("Markdown Content:");
+    const body = (markerIndex >= 0 ? raw.slice(markerIndex + "Markdown Content:".length) : raw)
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, "") // remove markdown images
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // unwrap links to plain text
+      .replace(/^#{1,6}\s+/gm, "## ")
+      .replace(/\r/g, "");
+
+    const paragraphs = body
+      .split(/\n{2,}/)
+      .map((p) => p.replace(/\s+/gu, " ").trim())
+      .filter((p) => {
+        if (p.startsWith("## ")) return p.length >= 8;
+        if (p.length < 40) return false;
+        if (/^(cookie|sign in|subscribe|advertisement|privacy policy|terms of service|skip to)/i.test(p)) {
+          return false;
+        }
+        return true;
+      });
+
+    if (paragraphs.length === 0) return null;
+    return paragraphs.join("\n\n").slice(0, 28_000);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchFullArticleText(rawUrl: string): Promise<string | null> {
+  const safeUrl = isSafePublicUrl(rawUrl);
+  if (!safeUrl) return null;
+
+  const direct = await fetchViaDirectHtml(safeUrl);
+  if (direct && direct.length >= 1200) {
+    return direct;
+  }
+
+  const reader = await fetchViaJinaReader(safeUrl);
+  if (reader && reader.length > (direct?.length ?? 0)) {
+    return reader;
+  }
+
+  return direct || reader || null;
 }

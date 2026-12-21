@@ -8,11 +8,13 @@ import {
   Check,
   ChevronDown,
   Clapperboard,
+  Copy,
   FileText,
   KeyRound,
   Languages,
   Maximize2,
   NotebookPen,
+  RefreshCw,
   Sparkles,
   Unlock,
 } from "lucide-react";
@@ -27,12 +29,37 @@ import { CreativeAiLoader } from "./LoadingVisuals";
 type Language = "mm" | "en";
 type ReadMode = "summary" | "full";
 
+interface VideoScript {
+  headline_mm: string;
+  hook_mm: string;
+  script_sections: { label: string; content_mm: string }[];
+  cta_mm: string;
+}
+
 function splitParagraphs(text: string | null | undefined): string[] {
   if (!text) return [];
   return text
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
+}
+
+function renderRichParagraph(paragraph: string, index: number) {
+  if (paragraph.startsWith("## ")) {
+    return (
+      <h2
+        key={index}
+        className="pt-3 text-lg leading-snug font-bold tracking-tight text-zinc-50 sm:text-xl"
+      >
+        {paragraph.replace(/^##\s+/, "")}
+      </h2>
+    );
+  }
+  return (
+    <p key={index} className="wrap-anywhere">
+      {paragraph}
+    </p>
+  );
 }
 
 export default function ArticleDetailClient({
@@ -71,6 +98,13 @@ export default function ArticleDetailClient({
   const [loadingTerms, setLoadingTerms] = useState(false);
   const [termsError, setTermsError] = useState<string | null>(null);
 
+  const [videoScriptOpen, setVideoScriptOpen] = useState(false);
+  const [videoScript, setVideoScript] = useState<VideoScript | null>(null);
+  const [loadingScript, setLoadingScript] = useState(false);
+  const [scriptError, setScriptError] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<"headline" | "script" | null>(null);
+
+  const scriptSectionRef = useRef<HTMLDivElement>(null);
   const autoRequestedRef = useRef(false);
 
   const originalUrl = httpUrl(article.url);
@@ -86,11 +120,11 @@ export default function ArticleDetailClient({
   const hasFullBurmese =
     hasTranslation &&
     typeof article.summary_mm === "string" &&
-    article.summary_mm.length >= 900 &&
-    article.summary_mm.includes("\n\n");
+    article.summary_mm.length >= 1600 &&
+    article.summary_mm.split("\n\n").length >= 3;
 
   const hasFullEnglish =
-    typeof article.content_en === "string" && article.content_en.length >= 900;
+    typeof article.content_en === "string" && article.content_en.length >= 1500;
 
   const requestBurmeseTranslation = useCallback(
     async (mode: ReadMode) => {
@@ -296,6 +330,83 @@ export default function ArticleDetailClient({
     }
   }
 
+  const generateVideoScript = useCallback(
+    async (regenerate = false) => {
+      setVideoScriptOpen(true);
+      setScriptError(null);
+      setLoadingScript(true);
+      setTimeout(() => {
+        scriptSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+
+      try {
+        const response = await fetch("/api/video-script", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ articleId: article.id, regenerate }),
+        });
+
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          script?: VideoScript;
+        };
+
+        if (response.status === 401) {
+          setNeedsPinUnlock(true);
+          setScriptError(payload.error || "PIN unlock required.");
+          return;
+        }
+
+        if (!response.ok || !payload.script) {
+          throw new Error(payload.error || "Failed to generate video script.");
+        }
+
+        setVideoScript(payload.script);
+      } catch (error) {
+        setScriptError(
+          error instanceof Error ? error.message : "Failed to generate video script."
+        );
+      } finally {
+        setLoadingScript(false);
+      }
+    },
+    [article.id]
+  );
+
+  async function handleStartVideoWorkflow() {
+    if (article.film_status !== "to_film") {
+      void handleFilmStatusChange("to_film");
+    }
+    if (videoScript) {
+      setVideoScriptOpen(true);
+      scriptSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    await generateVideoScript(false);
+  }
+
+  function formatFullScriptText(script: VideoScript) {
+    return [
+      `Headline: ${script.headline_mm}`,
+      "",
+      `Hook:\n${script.hook_mm}`,
+      "",
+      ...script.script_sections.map((s) => `${s.label}:\n${s.content_mm}`),
+      "",
+      `Ending CTA:\n${script.cta_mm}`,
+    ].join("\n");
+  }
+
+  async function copyToClipboard(text: string, field: "headline" | "script") {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   async function handleFilmStatusChange(nextStatus: FilmStatus) {
     if (savingFilmStatus) return;
     setActionError(null);
@@ -457,34 +568,20 @@ export default function ArticleDetailClient({
 
           <button
             type="button"
-            onClick={() =>
-              handleFilmStatusChange(
-                article.film_status === "to_film"
-                  ? "filmed"
-                  : article.film_status === "filmed"
-                    ? "none"
-                    : "to_film"
-              )
-            }
-            disabled={savingFilmStatus}
-            aria-pressed={article.film_status !== "none"}
-            title="Video status"
-            className={`inline-flex size-9 items-center justify-center gap-1.5 rounded-xl border text-sm font-medium transition-colors sm:h-9 sm:w-auto sm:px-3 ${
-              article.film_status === "to_film"
-                ? "border-amber-300/40 bg-amber-300/15 text-amber-200"
+            onClick={() => void handleStartVideoWorkflow()}
+            disabled={savingFilmStatus || loadingScript}
+            aria-pressed={article.film_status !== "none" || videoScriptOpen}
+            title="Video လုပ်မယ် (Headline & Script ထုတ်မယ်)"
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors sm:text-sm ${
+              article.film_status === "to_film" || videoScriptOpen
+                ? "border-amber-300/50 bg-amber-300/15 text-amber-200"
                 : article.film_status === "filmed"
                   ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200"
-                  : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-amber-300/50 hover:text-amber-200"
             }`}
           >
             <Clapperboard aria-hidden="true" size={15} />
-            <span className="hidden sm:inline">
-              {article.film_status === "to_film"
-                ? "To-Film"
-                : article.film_status === "filmed"
-                  ? "Filmed"
-                  : "Video"}
-            </span>
+            <span>Video လုပ်မယ်</span>
           </button>
 
           <button
@@ -672,11 +769,7 @@ export default function ArticleDetailClient({
 
             <div className="space-y-5 text-[16px] leading-[1.98] text-zinc-200 sm:text-[17px]">
               {(readMode === "summary" ? burmeseParagraphs.slice(0, 2) : burmeseParagraphs).map(
-                (paragraph, index) => (
-                  <p key={index} className="wrap-anywhere">
-                    {paragraph}
-                  </p>
-                )
+                (paragraph, index) => renderRichParagraph(paragraph, index)
               )}
             </div>
 
@@ -716,11 +809,7 @@ export default function ArticleDetailClient({
           )}
           {(readMode === "full" ? englishFullParagraphs : englishSummaryParagraphs).length > 0 ? (
             (readMode === "full" ? englishFullParagraphs : englishSummaryParagraphs).map(
-              (paragraph, index) => (
-                <p key={index} className="wrap-anywhere">
-                  {paragraph}
-                </p>
-              )
+              (paragraph, index) => renderRichParagraph(paragraph, index)
             )
           ) : (
             <p className="text-zinc-400">
@@ -740,6 +829,147 @@ export default function ArticleDetailClient({
           )}
         </div>
       )}
+
+      {/* Video Script Studio (appears when clicking "Video လုပ်မယ်") */}
+      <div ref={scriptSectionRef} className="scroll-mt-20">
+        {videoScriptOpen && (
+          <section
+            aria-label="Video Headline and Script"
+            className="mt-8 overflow-hidden rounded-3xl border border-amber-300/35 bg-gradient-to-br from-amber-300/[0.08] via-zinc-900/95 to-zinc-950 p-5 shadow-xl sm:p-6"
+          >
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-sm font-bold text-amber-200">
+                <Clapperboard aria-hidden="true" size={17} />
+                Video Script — Headline & Content
+              </div>
+              <div className="flex items-center gap-1.5">
+                {videoScript && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void copyToClipboard(videoScript.headline_mm, "headline")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-lime-300 hover:text-lime-300"
+                    >
+                      {copiedField === "headline" ? (
+                        <Check aria-hidden="true" size={13} className="text-lime-300" />
+                      ) : (
+                        <Copy aria-hidden="true" size={13} />
+                      )}
+                      Headline
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyToClipboard(formatFullScriptText(videoScript), "script")
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-lime-300 px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-lime-200"
+                    >
+                      {copiedField === "script" ? (
+                        <Check aria-hidden="true" size={13} />
+                      ) : (
+                        <Copy aria-hidden="true" size={13} />
+                      )}
+                      Copy All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void generateVideoScript(true)}
+                      disabled={loadingScript}
+                      title="Regenerate script"
+                      className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-amber-300 hover:text-amber-200 disabled:opacity-40"
+                    >
+                      <RefreshCw aria-hidden="true" size={13} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {loadingScript ? (
+              <CreativeAiLoader
+                title="Video Headline နဲ့ ပြောရမယ့် Content Script ရေးပေးနေပါသည်..."
+                subtitle="TikTok / Reels / YouTube Shorts အတွက် မြန်မာစကားပြောပုံစံ ဖန်တီးနေပါသည်"
+              />
+            ) : scriptError ? (
+              <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+                <p>{scriptError}</p>
+                <button
+                  type="button"
+                  onClick={() => void generateVideoScript(false)}
+                  className="mt-2 font-semibold text-lime-300 underline underline-offset-4"
+                >
+                  ပြန်စမ်းကြည့်မယ်
+                </button>
+              </div>
+            ) : videoScript ? (
+              <div className="space-y-4">
+                {/* Video Headline */}
+                <div className="rounded-2xl border border-amber-300/25 bg-zinc-950/75 p-4">
+                  <p className="text-[11px] font-bold tracking-wider text-amber-300 uppercase">
+                    Video Headline
+                  </p>
+                  <p className="mt-1.5 text-lg leading-[1.5] font-bold text-zinc-50 sm:text-xl">
+                    {videoScript.headline_mm}
+                  </p>
+                </div>
+
+                {/* Opening 3s Hook */}
+                <div className="rounded-2xl border border-lime-300/25 bg-lime-300/[0.06] p-4">
+                  <p className="text-[11px] font-bold tracking-wider text-lime-300 uppercase">
+                    Opening Hook (ပထမ ၃ စက္ကန့်)
+                  </p>
+                  <p className="mt-1.5 text-[15.5px] leading-[1.85] font-medium text-zinc-100">
+                    “{videoScript.hook_mm}”
+                  </p>
+                </div>
+
+                {/* Talking Content Sections */}
+                <div className="space-y-3">
+                  <p className="text-xs font-bold tracking-wider text-zinc-400 uppercase">
+                    Video Content Script
+                  </p>
+                  {videoScript.script_sections.map((section, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-zinc-800/90 bg-zinc-950/70 p-4"
+                    >
+                      <p className="text-xs font-bold text-lime-300">
+                        {idx + 1}. {section.label}
+                      </p>
+                      <p className="mt-1.5 text-[15.5px] leading-[1.9] text-zinc-200">
+                        {section.content_mm}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Closing CTA */}
+                <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3.5">
+                  <p className="text-[11px] font-bold tracking-wider text-zinc-400 uppercase">
+                    Closing CTA
+                  </p>
+                  <p className="mt-1 text-sm leading-[1.8] text-zinc-200">
+                    {videoScript.cta_mm}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNoteDraft(formatFullScriptText(videoScript));
+                      setNoteSaved(false);
+                    }}
+                    className="rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-lime-300 hover:text-lime-300"
+                  >
+                    Copy into Personal Note ↓
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        )}
+      </div>
 
       {/* Tech Terms Explainer */}
       <section className="mt-8 rounded-2xl border border-zinc-800/90 bg-zinc-900/60">
@@ -834,7 +1064,13 @@ export default function ArticleDetailClient({
                 type="button"
                 disabled={savingFilmStatus}
                 aria-pressed={article.film_status === option.value}
-                onClick={() => handleFilmStatusChange(option.value)}
+                onClick={() => {
+                  if (option.value === "to_film") {
+                    void handleStartVideoWorkflow();
+                  } else {
+                    void handleFilmStatusChange(option.value);
+                  }
+                }}
                 className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
                   article.film_status === option.value
                     ? "bg-lime-300 text-zinc-950"

@@ -385,52 +385,105 @@ export default function HomeVideoPanel({
         </div>
       )}
 
-      {/* Video Cards List */}
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-        {visibleVideos.map((video) => {
+      {/* Video Cards: 1 Hero Feature Video + Sleek Horizontal Editorial Rows */}
+      <div className="space-y-3">
+        {visibleVideos.map((video, index) => {
           const date = formatArticleDate(video.publishedAt);
           const isSelected = selected?.videoId === video.videoId;
           const hasSaved = Boolean(
             summaries[cacheKey(video.videoId, "summary")] ||
               summaries[cacheKey(video.videoId, "full")]
           );
+
+          if (index === 0) {
+            return (
+              <button
+                key={video.videoId}
+                type="button"
+                onClick={() => selectVideo(video)}
+                className={`group block w-full overflow-hidden rounded-3xl border text-left shadow-[0_12px_36px_-16px_rgba(0,0,0,0.85)] transition-all active:scale-[0.99] ${
+                  isSelected
+                    ? "border-lime-300 bg-zinc-900"
+                    : "border-zinc-800/90 bg-zinc-900/80 hover:border-zinc-700"
+                }`}
+              >
+                <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={video.thumbnail || getYouTubeThumbnail(video.videoId)}
+                    alt=""
+                    loading="eager"
+                    decoding="async"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/30 to-transparent"
+                  />
+                  <span className="absolute top-3.5 left-3.5 rounded-full border border-white/15 bg-zinc-950/75 px-3 py-1 text-[11px] font-semibold text-zinc-100 backdrop-blur-md">
+                    {video.channel}
+                  </span>
+                  <span className="absolute right-4 bottom-4 grid size-12 place-items-center rounded-full bg-lime-300 text-zinc-950 shadow-[0_0_24px_rgba(190,242,100,0.45)] transition-transform group-hover:scale-110">
+                    <Play aria-hidden="true" size={19} className="ml-0.5 fill-current" />
+                  </span>
+                </div>
+
+                <div className="p-5 sm:p-6">
+                  <h3 className="line-clamp-2 text-lg leading-snug font-bold text-zinc-50 group-hover:text-lime-200 sm:text-xl">
+                    {video.title}
+                  </h3>
+                  <div className="mt-3 flex items-center justify-between gap-2 text-xs text-zinc-400">
+                    <span>{date ? date.label : "Recent"}</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-lime-300/30 bg-lime-300/10 px-2.5 py-1 font-semibold text-lime-300">
+                      <Sparkles aria-hidden="true" size={12} />
+                      {hasSaved ? "MM Summary Ready" : "Watch + MM Summary"}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          }
+
           return (
             <button
               key={video.videoId}
               type="button"
               onClick={() => selectVideo(video)}
-              className={`group flex min-w-0 flex-col overflow-hidden rounded-2xl border text-left transition-all active:scale-[0.99] ${
+              className={`group flex w-full items-stretch gap-3.5 rounded-2xl border p-3 text-left transition-all active:scale-[0.99] sm:gap-4 sm:p-3.5 ${
                 isSelected
-                  ? "border-lime-300 bg-zinc-900 shadow-[0_0_20px_rgba(190,242,100,0.12)]"
-                  : "border-zinc-800/90 bg-zinc-900/70 hover:border-zinc-600"
+                  ? "border-lime-300 bg-zinc-900"
+                  : "border-zinc-800/80 bg-zinc-900/55 hover:border-zinc-700 hover:bg-zinc-900/90"
               }`}
             >
-              <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
+              <div className="relative w-32 shrink-0 overflow-hidden rounded-xl bg-zinc-950 sm:w-40">
+                <div className="aspect-video w-full" />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={video.thumbnail || getYouTubeThumbnail(video.videoId)}
                   alt=""
                   loading="lazy"
                   decoding="async"
-                  className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                 />
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-zinc-950/80 via-transparent to-transparent"
+                  className="absolute inset-0 bg-gradient-to-t from-zinc-950/70 via-transparent to-transparent"
                 />
-                <span className="absolute right-2.5 bottom-2.5 grid size-9 place-items-center rounded-full bg-lime-300 text-zinc-950 shadow-lg transition-transform group-hover:scale-110">
-                  <Play aria-hidden="true" size={15} className="ml-0.5 fill-current" />
-                </span>
-                <span className="absolute bottom-2.5 left-2.5 rounded-full border border-zinc-700/70 bg-zinc-950/80 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-md">
-                  {video.channel}
+                <span className="absolute right-2 bottom-2 grid size-7 place-items-center rounded-full bg-lime-300 text-zinc-950 shadow-md transition-transform group-hover:scale-110">
+                  <Play aria-hidden="true" size={12} className="ml-0.5 fill-current" />
                 </span>
               </div>
 
-              <div className="flex flex-1 flex-col p-3.5">
-                <h3 className="line-clamp-2 text-[14.5px] leading-snug font-semibold text-zinc-100 group-hover:text-lime-200">
-                  {video.title}
-                </h3>
-                <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 text-[11.5px] text-zinc-400">
+              <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
+                <div>
+                  <p className="mb-1 truncate text-[11px] font-semibold text-lime-300">
+                    {video.channel}
+                  </p>
+                  <h3 className="line-clamp-2 text-[14.5px] leading-snug font-semibold text-zinc-50 group-hover:text-lime-200 sm:text-[15.5px]">
+                    {video.title}
+                  </h3>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-zinc-400">
                   <span>{date ? date.label : "Recent"}</span>
                   <span className="inline-flex items-center gap-1 font-semibold text-lime-300">
                     <Sparkles aria-hidden="true" size={11} />
