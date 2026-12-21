@@ -10,12 +10,16 @@ const feedConfigured = Boolean(
   process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 );
 
-export default function DigestBanner() {
-  const [digest, setDigest] = useState<DailyDigest | null>(null);
+export default function DigestBanner({
+  initialDigest = null,
+}: {
+  initialDigest?: DailyDigest | null;
+}) {
+  const [digest, setDigest] = useState<DailyDigest | null>(initialDigest);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    if (!feedConfigured) return;
+    if (!feedConfigured || initialDigest) return;
     const controller = new AbortController();
 
     async function loadDigest() {
@@ -39,7 +43,7 @@ export default function DigestBanner() {
 
     loadDigest();
     return () => controller.abort();
-  }, []);
+  }, [initialDigest]);
 
   if (!digest || !Array.isArray(digest.items) || digest.items.length === 0) {
     return null;

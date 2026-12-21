@@ -58,11 +58,18 @@ function saveCachedSummary(summary: YouTubeSummary) {
   }
 }
 
-export default function VideosClient() {
+export default function VideosClient({
+  initialVideos,
+}: {
+  initialVideos?: YouTubeVideoItem[];
+} = {}) {
   const playerRef = useRef<HTMLDivElement>(null);
+  const hasServerVideos = Array.isArray(initialVideos) && initialVideos.length > 0;
 
-  const [videos, setVideos] = useState<YouTubeVideoItem[]>([]);
-  const [feedStatus, setFeedStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [videos, setVideos] = useState<YouTubeVideoItem[]>(initialVideos ?? []);
+  const [feedStatus, setFeedStatus] = useState<"loading" | "ready" | "error">(
+    hasServerVideos ? "ready" : "loading"
+  );
   const [feedRetry, setFeedRetry] = useState(0);
   const [filter, setFilter] = useState<VideoFilter>("all");
 
@@ -97,6 +104,7 @@ export default function VideosClient() {
   }, []);
 
   useEffect(() => {
+    if (hasServerVideos && feedRetry === 0) return;
     let active = true;
     fetch("/api/youtube/feed")
       .then(async (response) => {
@@ -112,7 +120,7 @@ export default function VideosClient() {
     return () => {
       active = false;
     };
-  }, [feedRetry]);
+  }, [feedRetry, hasServerVideos]);
 
   const requestSummary = useCallback(
     async (

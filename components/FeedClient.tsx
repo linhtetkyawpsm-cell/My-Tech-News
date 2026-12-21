@@ -54,19 +54,45 @@ function quoteSearchTerm(term: string) {
   return `"***=${escaped}"`;
 }
 
-export default function FeedClient() {
+export default function FeedClient({
+  initialAiTech,
+  initialDevices,
+  initialHasNext = false,
+  initialKeywords,
+}: {
+  initialAiTech?: FeedArticle[];
+  initialDevices?: FeedArticle[];
+  initialHasNext?: boolean;
+  initialKeywords?: string[];
+} = {}) {
+  const hasServerSeed = Array.isArray(initialAiTech) && Array.isArray(initialDevices);
+  const initialKey = JSON.stringify(["all", "", 0, 0, ""]);
+
   const headingRef = useRef<HTMLHeadingElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState<Category>("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<FeedResult | null>(null);
-  const [trackedKeywords, setTrackedKeywords] = useState<string[]>([]);
-  const [keywordsLoaded, setKeywordsLoaded] = useState(!feedConfigured);
+  const [result, setResult] = useState<FeedResult | null>(() =>
+    hasServerSeed
+      ? {
+          key: initialKey,
+          status: "ready",
+          articles: [...initialAiTech, ...initialDevices],
+          aiTechArticles: initialAiTech,
+          deviceArticles: initialDevices,
+          hasNext: initialHasNext,
+        }
+      : null
+  );
+  const [trackedKeywords, setTrackedKeywords] = useState<string[]>(initialKeywords ?? []);
+  const [keywordsLoaded, setKeywordsLoaded] = useState(
+    !feedConfigured || Array.isArray(initialKeywords)
+  );
 
   useEffect(() => {
-    if (!feedConfigured) return;
+    if (!feedConfigured || Array.isArray(initialKeywords)) return;
     const controller = new AbortController();
     async function loadKeywords() {
       try {
@@ -92,7 +118,7 @@ export default function FeedClient() {
     }
     loadKeywords();
     return () => controller.abort();
-  }, []);
+  }, [initialKeywords]);
 
   const term = search.trim();
   const isCuratedHome = page === 0 && category === "all" && !term;
@@ -118,6 +144,7 @@ export default function FeedClient() {
   useEffect(() => {
     if (!feedConfigured) return;
     if (category === "tracked" && !keywordsLoaded) return;
+    if (hasServerSeed && key === initialKey) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
@@ -211,7 +238,7 @@ export default function FeedClient() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [category, isCuratedHome, key, keywordsLoaded, page, term, trackedKeywords]);
+  }, [category, hasServerSeed, initialKey, isCuratedHome, key, keywordsLoaded, page, term, trackedKeywords]);
 
   function changeSearch(value: string) {
     setSearch(value);
@@ -373,6 +400,7 @@ export default function FeedClient() {
                         article={article}
                         categoryLabel={CATEGORY_LABELS[article.category]}
                         featured={index === 0}
+                        priority={index < 3}
                         matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
                       />
                     </div>

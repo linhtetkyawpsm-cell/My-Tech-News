@@ -7,7 +7,6 @@ import {
   Bookmark,
   Check,
   ChevronDown,
-  CircuitBoard,
   Clapperboard,
   FileText,
   KeyRound,
@@ -21,6 +20,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, formatArticleDate, httpUrl } from "@/lib/format";
 import type { FilmStatus, NewsArticle } from "@/lib/types";
+import ArticleImage from "./ArticleImage";
 import CleanViewOverlay from "./CleanViewOverlay";
 import { CreativeAiLoader } from "./LoadingVisuals";
 
@@ -70,11 +70,9 @@ export default function ArticleDetailClient({
   const [termsOpen, setTermsOpen] = useState(false);
   const [loadingTerms, setLoadingTerms] = useState(false);
   const [termsError, setTermsError] = useState<string | null>(null);
-  const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const autoRequestedRef = useRef(false);
 
-  const imageUrl = httpUrl(article.image_url);
   const originalUrl = httpUrl(article.url);
   const date = formatArticleDate(article.published_at);
 
@@ -572,23 +570,13 @@ export default function ArticleDetailClient({
 
       {/* Hero Image */}
       <div className="relative mt-5 aspect-[16/9] w-full overflow-hidden rounded-2xl border border-zinc-800/90 bg-zinc-900 shadow-lg">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_center,#252e20_0%,#171b17_45%,#111113_76%)] text-lime-300/45"
-        >
-          <CircuitBoard size={56} strokeWidth={1.25} />
-        </div>
-        {imageUrl && failedImage !== imageUrl && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={imageUrl}
-            alt=""
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setFailedImage(imageUrl)}
-            className="absolute inset-0 size-full object-cover"
-          />
-        )}
+        <ArticleImage
+          src={article.image_url}
+          category={article.category}
+          source={article.source}
+          priority
+          size="detail"
+        />
       </div>
 
       {/* Summary vs Full Article Mode Switcher */}

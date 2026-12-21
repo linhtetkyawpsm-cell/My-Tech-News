@@ -1,9 +1,10 @@
 "use client";
 
-import { CircuitBoard, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { CATEGORY_LABELS, httpUrl } from "@/lib/format";
+import { CATEGORY_LABELS } from "@/lib/format";
 import type { NewsArticle } from "@/lib/types";
+import ArticleImage from "./ArticleImage";
 
 export default function CleanViewOverlay({
   article,
@@ -15,7 +16,6 @@ export default function CleanViewOverlay({
   onClose: () => void;
 }) {
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
-  const [failedImage, setFailedImage] = useState<string | null>(null);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -34,7 +34,6 @@ export default function CleanViewOverlay({
     };
   }, [onClose]);
 
-  const imageUrl = httpUrl(article.image_url);
   const isBurmese =
     lang === "mm" &&
     Boolean(article.title_mm && article.summary_mm);
@@ -81,23 +80,13 @@ export default function CleanViewOverlay({
         </div>
 
         <div className="relative mb-6 aspect-[16/9] w-full overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900">
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_center,#252e20_0%,#171b17_45%,#111113_76%)] text-lime-300/45"
-          >
-            <CircuitBoard size={48} strokeWidth={1.25} />
-          </div>
-          {imageUrl && failedImage !== imageUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={imageUrl}
-              alt=""
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setFailedImage(imageUrl)}
-              className="absolute inset-0 size-full object-cover"
-            />
-          )}
+          <ArticleImage
+            src={article.image_url}
+            category={article.category}
+            source={article.source}
+            priority
+            size="detail"
+          />
         </div>
 
         <h1

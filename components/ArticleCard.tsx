@@ -1,10 +1,11 @@
 "use client";
 
-import { Bookmark, CircuitBoard } from "lucide-react";
+import { Bookmark } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { formatArticleDate, httpUrl } from "@/lib/format";
+import { formatArticleDate } from "@/lib/format";
 import type { NewsArticle } from "@/lib/types";
+import ArticleImage from "./ArticleImage";
 
 export type FeedArticle = Pick<
   NewsArticle,
@@ -25,17 +26,17 @@ export default function ArticleCard({
   article,
   categoryLabel,
   featured = false,
+  priority = false,
   matchedKeywords = [],
   onBookmarkChange,
 }: {
   article: FeedArticle;
   categoryLabel: string;
   featured?: boolean;
+  priority?: boolean;
   matchedKeywords?: string[];
   onBookmarkChange?: (id: string, isBookmarked: boolean) => void;
 }) {
-  const imageUrl = httpUrl(article.image_url);
-  const [failedImage, setFailedImage] = useState<string | null>(null);
   const [bookmarked, setBookmarked] = useState(Boolean(article.is_bookmarked));
   const [savingBookmark, setSavingBookmark] = useState(false);
   const date = formatArticleDate(article.published_at);
@@ -77,29 +78,18 @@ export default function ArticleCard({
         href={`/article/${article.id}`}
         tabIndex={-1}
         aria-hidden="true"
-        className={`relative grid aspect-[16/9] place-items-center overflow-hidden bg-zinc-900 ${
+        className={`relative block aspect-[16/9] overflow-hidden bg-zinc-900 ${
           featured ? "md:aspect-auto md:min-h-72" : ""
         }`}
       >
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_center,#252e20_0%,#171b17_45%,#111113_76%)] text-lime-300/45"
-        >
-          <CircuitBoard size={featured ? 56 : 40} strokeWidth={1.25} />
-        </div>
-        {imageUrl && failedImage !== imageUrl && (
-          // RSS publishers serve thumbnails from varying hosts.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={imageUrl}
-            alt=""
-            loading={featured ? "eager" : "lazy"}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setFailedImage(imageUrl)}
-            className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-        )}
+        <ArticleImage
+          src={article.image_url}
+          category={article.category}
+          source={article.source}
+          priority={featured || priority}
+          size={featured ? "featured" : "card"}
+          hoverZoom
+        />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-zinc-950/75 to-transparent"

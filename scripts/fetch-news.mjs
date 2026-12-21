@@ -102,6 +102,37 @@ function toArticle(item, source, feedUrl) {
   };
 }
 
+async function fetchOgImage(articleUrl) {
+  try {
+    const response = await fetch(articleUrl, {
+      signal: AbortSignal.timeout(4500),
+      redirect: "follow",
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml",
+      },
+    });
+    if (!response.ok) return null;
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
+      return null;
+    }
+    const html = (await response.text()).slice(0, 80_000);
+    const metaTags = DomUtils.findAll((tag) => tag.name === "meta", parseDocument(html).children);
+    for (const tag of metaTags) {
+      const key = (tag.attribs?.property || tag.attribs?.name || "").toLowerCase();
+      if (key === "og:image" || key === "og:image:secure_url" || key === "twitter:image" || key === "twitter:image:src") {
+        const url = httpUrl(tag.attribs?.content, articleUrl);
+        if (url) return url;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 async function fetchSource(source, supabase) {
   const counts = { fetched: 0, inserted: 0, skipped: 0, failed: 0 };
   let rows;
@@ -130,6 +161,15 @@ async function fetchSource(source, supabase) {
       seenUrls.add(article.url);
       rows.push(article);
     }
+
+    // Enrich missing thumbnails from article og:image metadata
+    await Promise.all(
+      rows
+        .filter((row) => !row.image_url)
+        .map(async (row) => {
+          row.image_url = await fetchOgImage(row.url);
+        })
+    );
   } catch (error) {
     counts.failed = counts.fetched || 1;
     console.warn(`[${source.name}] Feed failed: ${error.message}`);
