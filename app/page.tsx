@@ -3,6 +3,8 @@ import FeedClient from "@/components/FeedClient";
 import type { FeedArticle } from "@/components/ArticleCard";
 import { createSupabaseReadClient } from "@/lib/supabase-server";
 import type { DailyDigest } from "@/lib/types";
+import type { YouTubeVideoItem } from "@/lib/youtube";
+import { getYouTubeFeedVideos } from "@/lib/youtube-feed";
 
 export const revalidate = 120;
 
@@ -17,10 +19,13 @@ export default async function Home() {
   let initialHasNext = false;
   let initialKeywords: string[] | undefined;
   let initialDigest: DailyDigest | null = null;
+  let initialVideos: YouTubeVideoItem[] = [];
+
+  const ytPromise = getYouTubeFeedVideos().catch(() => ({ videos: [] as YouTubeVideoItem[] }));
 
   if (supabase) {
     try {
-      const [aiTechRes, devicesRes, keywordsRes, digestRes] = await Promise.all([
+      const [aiTechRes, devicesRes, keywordsRes, digestRes, ytRes] = await Promise.all([
         supabase
           .from("news_articles")
           .select(ARTICLE_SELECT)
@@ -45,6 +50,7 @@ export default async function Home() {
           .order("digest_date", { ascending: false })
           .limit(1)
           .maybeSingle(),
+        ytPromise,
       ]);
 
       if (!aiTechRes.error && !devicesRes.error) {
@@ -64,19 +70,26 @@ export default async function Home() {
       if (!digestRes.error && digestRes.data) {
         initialDigest = digestRes.data as DailyDigest;
       }
+
+      initialVideos = ytRes.videos;
     } catch {
-      // Fallback gracefully to client fetch if server query fails
+      const ytRes = await ytPromise;
+      initialVideos = ytRes.videos;
     }
+  } else {
+    const ytRes = await ytPromise;
+    initialVideos = ytRes.videos;
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-5 pb-28 sm:px-8 sm:pb-16">
+    <main className="mx-auto max-w-7xl px-5 pb-28 sm:px-8 sm:pb-16">
       <DigestBanner initialDigest={initialDigest} />
       <FeedClient
         initialAiTech={initialAiTech}
         initialDevices={initialDevices}
         initialHasNext={initialHasNext}
         initialKeywords={initialKeywords}
+        initialVideos={initialVideos}
       />
     </main>
   );

@@ -1,56 +1,24 @@
 "use client";
 
-import { Cpu, Globe, Laptop, Smartphone, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { httpUrl } from "@/lib/format";
 import type { NewsCategory } from "@/lib/types";
 
-const CATEGORY_VISUALS: Record<
-  NewsCategory,
-  {
-    gradient: string;
-    accent: string;
-    icon: typeof Cpu;
+function getEditorialCover(category: NewsCategory, source: string): string {
+  if (source === "Hacker News") {
+    return "/covers/hacker-news.jpg";
   }
-> = {
-  ai: {
-    gradient:
-      "bg-[radial-gradient(circle_at_25%_20%,rgba(190,242,100,0.22),transparent_55%),radial-gradient(circle_at_80%_80%,rgba(16,185,129,0.18),transparent_55%),linear-gradient(135deg,#121814_0%,#0c0d10_100%)]",
-    accent: "text-lime-300/75",
-    icon: Sparkles,
-  },
-  general: {
-    gradient:
-      "bg-[radial-gradient(circle_at_25%_20%,rgba(56,189,248,0.2),transparent_55%),radial-gradient(circle_at_80%_80%,rgba(190,242,100,0.14),transparent_55%),linear-gradient(135deg,#10161d_0%,#0b0c10_100%)]",
-    accent: "text-sky-300/75",
-    icon: Globe,
-  },
-  mobile: {
-    gradient:
-      "bg-[radial-gradient(circle_at_25%_20%,rgba(251,191,36,0.18),transparent_55%),radial-gradient(circle_at_80%_80%,rgba(190,242,100,0.12),transparent_55%),linear-gradient(135deg,#191611_0%,#0b0c10_100%)]",
-    accent: "text-amber-300/75",
-    icon: Smartphone,
-  },
-  apple: {
-    gradient:
-      "bg-[radial-gradient(circle_at_25%_20%,rgba(228,228,231,0.18),transparent_55%),radial-gradient(circle_at_80%_80%,rgba(161,161,170,0.14),transparent_55%),linear-gradient(135deg,#18181b_0%,#09090b_100%)]",
-    accent: "text-zinc-200/75",
-    icon: Laptop,
-  },
-  gadgets: {
-    gradient:
-      "bg-[radial-gradient(circle_at_25%_20%,rgba(167,139,250,0.2),transparent_55%),radial-gradient(circle_at_80%_80%,rgba(190,242,100,0.12),transparent_55%),linear-gradient(135deg,#16131f_0%,#0b0c10_100%)]",
-    accent: "text-violet-300/75",
-    icon: Cpu,
-  },
-};
+  if (category === "ai" || category === "general") {
+    return "/covers/ai-tech.jpg";
+  }
+  return "/covers/devices.jpg";
+}
 
 export default function ArticleImage({
   src,
   category,
   source,
   priority = false,
-  size = "card",
   hoverZoom = false,
 }: {
   src: string | null;
@@ -64,45 +32,36 @@ export default function ArticleImage({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
-  const visual = CATEGORY_VISUALS[category] ?? CATEGORY_VISUALS.general;
-  const Icon = visual.icon;
-  const showImage = Boolean(imageUrl && failedUrl !== imageUrl);
+  const fallbackCover = getEditorialCover(category, source);
+  const showArticleImage = Boolean(imageUrl && failedUrl !== imageUrl);
   const isLoaded = Boolean(imageUrl && loadedUrl === imageUrl);
 
   return (
-    <div className={`absolute inset-0 overflow-hidden ${visual.gradient}`}>
-      {/* Subtle architectural grid pattern for instant editorial look */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 opacity-[0.07]"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, #fff 1px, transparent 1px), linear-gradient(to bottom, #fff 1px, transparent 1px)",
-          backgroundSize: "28px 28px",
-        }}
+    <div className="absolute inset-0 overflow-hidden bg-zinc-950">
+      {/* Real designed editorial artwork always visible immediately (zero empty box / zero spinner) */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={fallbackCover}
+        alt=""
+        loading="eager"
+        decoding="async"
+        className={`absolute inset-0 size-full object-cover transition-transform duration-300 ${
+          hoverZoom ? "group-hover:scale-[1.03]" : ""
+        }`}
       />
 
-      {/* Instant editorial cover emblem (visible immediately, no spinner) */}
-      <div
-        aria-hidden="true"
-        className={`absolute inset-0 flex flex-col items-center justify-center gap-2 transition-opacity duration-300 ${
-          isLoaded ? "opacity-0" : "opacity-100"
-        }`}
-      >
-        <div
-          className={`grid place-items-center rounded-2xl border border-white/10 bg-zinc-950/60 backdrop-blur-sm ${
-            size === "card" ? "size-12" : "size-16"
-          } ${visual.accent}`}
+      {/* Subtle brand pill when using the editorial cover */}
+      {!isLoaded && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 right-3 rounded-full border border-white/15 bg-zinc-950/65 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-200 backdrop-blur-md"
         >
-          <Icon size={size === "card" ? 24 : 32} strokeWidth={1.5} />
-        </div>
-        <span className="max-w-[80%] truncate rounded-full border border-white/10 bg-zinc-950/60 px-3 py-0.5 text-[11px] font-medium tracking-wide text-zinc-300">
           {source}
         </span>
-      </div>
+      )}
 
-      {/* Actual article photo fades in smoothly once downloaded */}
-      {showImage && imageUrl && (
+      {/* Publisher article photo fades in smoothly on top when available */}
+      {showArticleImage && imageUrl && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={imageUrl}

@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Cpu,
   Hash,
+  Newspaper,
+  PlaySquare,
   Search,
   Smartphone,
   X,
@@ -14,7 +16,9 @@ import { useEffect, useRef, useState } from "react";
 import { matchTrackedKeywords } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type { NewsCategory } from "@/lib/types";
+import type { YouTubeVideoItem } from "@/lib/youtube";
 import ArticleCard, { type FeedArticle } from "./ArticleCard";
+import HomeVideoPanel from "./HomeVideoPanel";
 import { CreativeFeedSkeleton } from "./LoadingVisuals";
 
 // AI & Tech prioritized first, then Devices & Others
@@ -59,14 +63,17 @@ export default function FeedClient({
   initialDevices,
   initialHasNext = false,
   initialKeywords,
+  initialVideos = [],
 }: {
   initialAiTech?: FeedArticle[];
   initialDevices?: FeedArticle[];
   initialHasNext?: boolean;
   initialKeywords?: string[];
+  initialVideos?: YouTubeVideoItem[];
 } = {}) {
   const hasServerSeed = Array.isArray(initialAiTech) && Array.isArray(initialDevices);
   const initialKey = JSON.stringify(["all", "", 0, 0, ""]);
+  const showSplitVideos = initialVideos.length > 0;
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -323,164 +330,226 @@ export default function FeedClient({
         ))}
       </div>
 
-      <section aria-labelledby="feed-heading" aria-busy={pending} className="mt-6 sm:mt-7">
-        <h2
-          id="feed-heading"
-          ref={headingRef}
-          tabIndex={-1}
-          className={isCuratedHome ? "sr-only" : "mb-4 text-xl font-semibold tracking-tight"}
+      {/* Mobile quick switcher between News half & Videos half */}
+      {showSplitVideos && (
+        <div className="mt-4 flex gap-2 lg:hidden">
+          <a
+            href="#home-news"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-lime-300/35 bg-lime-300/10 py-2 text-xs font-semibold text-lime-200"
+          >
+            <Newspaper aria-hidden="true" size={14} />
+            News (50%)
+          </a>
+          <a
+            href="#home-videos"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 py-2 text-xs font-semibold text-zinc-200"
+          >
+            <PlaySquare aria-hidden="true" size={14} />
+            Videos (50%)
+          </a>
+        </div>
+      )}
+
+      <div
+        className={
+          showSplitVideos
+            ? "mt-6 grid gap-8 lg:mt-7 lg:grid-cols-2 lg:items-start lg:gap-7"
+            : "mt-6 sm:mt-7"
+        }
+      >
+        <section
+          id="home-news"
+          aria-labelledby="feed-heading"
+          aria-busy={pending}
+          className="min-w-0"
         >
-          {heading}
-        </h2>
+          <h2
+            id="feed-heading"
+            ref={headingRef}
+            tabIndex={-1}
+            className={isCuratedHome ? "sr-only" : "mb-4 text-xl font-semibold tracking-tight"}
+          >
+            {heading}
+          </h2>
 
-        {!feedConfigured ? (
-          <p role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 text-zinc-300">
-            Connect Supabase to load your news feed.
-          </p>
-        ) : pending ? (
-          <CreativeFeedSkeleton featured={isCuratedHome} count={isCuratedHome ? 3 : 6} />
-        ) : current?.status === "error" ? (
-          <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-            <p className="text-zinc-300">Couldn’t load articles.</p>
-            <button
-              type="button"
-              className="mt-3 font-medium text-lime-300 underline underline-offset-4"
-              onClick={() => setRetry((value) => value + 1)}
-            >
-              Try again
-            </button>
-          </div>
-        ) : articles.length === 0 ? (
-          <p role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 text-zinc-300">
-            {category === "tracked" && trackedKeywords.length === 0 ? (
-              <>
-                No tracked keywords configured yet.{" "}
-                <Link href="/settings" className="font-medium text-lime-300 underline underline-offset-4">
-                  Add keywords in Settings
-                </Link>
-                .
-              </>
-            ) : term ? (
-              "No articles match your search."
-            ) : (
-              "No articles in this feed yet."
-            )}
-          </p>
-        ) : isCuratedHome ? (
-          <div className="space-y-10">
-            {/* Section 1: AI & Tech First */}
-            {aiTechArticles.length > 0 && (
-              <div>
-                <div className="mb-4 flex items-center justify-between gap-2">
-                  <h3 className="inline-flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
-                    <span className="grid size-7 place-items-center rounded-lg border border-lime-300/30 bg-lime-300/10 text-lime-300">
-                      <Cpu aria-hidden="true" size={15} />
-                    </span>
-                    AI & Tech
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategory("ai");
-                      setPage(0);
-                    }}
-                    className="text-xs font-semibold text-lime-300 hover:underline"
-                  >
-                    See all AI →
-                  </button>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {aiTechArticles.map((article, index) => (
-                    <div
-                      key={article.id}
-                      className={index === 0 ? "grid sm:col-span-2 lg:col-span-3" : "grid min-w-0"}
+          {!feedConfigured ? (
+            <p role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 text-zinc-300">
+              Connect Supabase to load your news feed.
+            </p>
+          ) : pending ? (
+            <CreativeFeedSkeleton featured={false} count={4} />
+          ) : current?.status === "error" ? (
+            <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+              <p className="text-zinc-300">Couldn’t load articles.</p>
+              <button
+                type="button"
+                className="mt-3 font-medium text-lime-300 underline underline-offset-4"
+                onClick={() => setRetry((value) => value + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          ) : articles.length === 0 ? (
+            <p role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 text-zinc-300">
+              {category === "tracked" && trackedKeywords.length === 0 ? (
+                <>
+                  No tracked keywords configured yet.{" "}
+                  <Link href="/settings" className="font-medium text-lime-300 underline underline-offset-4">
+                    Add keywords in Settings
+                  </Link>
+                  .
+                </>
+              ) : term ? (
+                "No articles match your search."
+              ) : (
+                "No articles in this feed yet."
+              )}
+            </p>
+          ) : isCuratedHome ? (
+            <div className="space-y-8">
+              {/* Section 1: AI & Tech First */}
+              {aiTechArticles.length > 0 && (
+                <div>
+                  <div className="mb-4 flex items-center justify-between gap-2">
+                    <h3 className="inline-flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
+                      <span className="grid size-7 place-items-center rounded-lg border border-lime-300/30 bg-lime-300/10 text-lime-300">
+                        <Cpu aria-hidden="true" size={15} />
+                      </span>
+                      AI & Tech News
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategory("ai");
+                        setPage(0);
+                      }}
+                      className="text-xs font-semibold text-lime-300 hover:underline"
                     >
-                      <ArticleCard
-                        article={article}
-                        categoryLabel={CATEGORY_LABELS[article.category]}
-                        featured={index === 0}
-                        priority={index < 3}
-                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+                      See all AI →
+                    </button>
+                  </div>
 
-            {/* Section 2: Devices & Other Information */}
-            {deviceArticles.length > 0 && (
-              <div>
-                <div className="mb-4 flex items-center justify-between gap-2">
-                  <h3 className="inline-flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
-                    <span className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200">
-                      <Smartphone aria-hidden="true" size={15} />
-                    </span>
-                    Devices & Gadgets
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategory("mobile");
-                      setPage(0);
-                    }}
-                    className="text-xs font-semibold text-zinc-300 hover:text-lime-300"
+                  <div
+                    className={
+                      showSplitVideos
+                        ? "grid gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
+                        : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                    }
                   >
-                    Phones & Apple →
-                  </button>
+                    {aiTechArticles.map((article, index) => (
+                      <div
+                        key={article.id}
+                        className={
+                          !showSplitVideos && index === 0
+                            ? "grid sm:col-span-2 lg:col-span-3"
+                            : "grid min-w-0"
+                        }
+                      >
+                        <ArticleCard
+                          article={article}
+                          categoryLabel={CATEGORY_LABELS[article.category]}
+                          featured={!showSplitVideos && index === 0}
+                          priority={index < 3}
+                          matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
+              )}
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {deviceArticles.map((article) => (
-                    <div key={article.id} className="grid min-w-0">
-                      <ArticleCard
-                        article={article}
-                        categoryLabel={CATEGORY_LABELS[article.category]}
-                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                      />
-                    </div>
-                  ))}
+              {/* Section 2: Devices & Other Information */}
+              {deviceArticles.length > 0 && (
+                <div>
+                  <div className="mb-4 flex items-center justify-between gap-2">
+                    <h3 className="inline-flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-50 sm:text-xl">
+                      <span className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200">
+                        <Smartphone aria-hidden="true" size={15} />
+                      </span>
+                      Devices & Gadgets
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategory("mobile");
+                        setPage(0);
+                      }}
+                      className="text-xs font-semibold text-zinc-300 hover:text-lime-300"
+                    >
+                      Phones & Apple →
+                    </button>
+                  </div>
+
+                  <div
+                    className={
+                      showSplitVideos
+                        ? "grid gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
+                        : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                    }
+                  >
+                    {deviceArticles.map((article) => (
+                      <div key={article.id} className="grid min-w-0">
+                        <ArticleCard
+                          article={article}
+                          categoryLabel={CATEGORY_LABELS[article.category]}
+                          matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {articles.map((article) => (
-              <div key={article.id} className="grid min-w-0">
-                <ArticleCard
-                  article={article}
-                  categoryLabel={CATEGORY_LABELS[article.category]}
-                  matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                />
-              </div>
-            ))}
+              )}
+            </div>
+          ) : (
+            <div
+              className={
+                showSplitVideos
+                  ? "grid gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
+                  : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              }
+            >
+              {articles.map((article) => (
+                <div key={article.id} className="grid min-w-0">
+                  <ArticleCard
+                    article={article}
+                    categoryLabel={CATEGORY_LABELS[article.category]}
+                    matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {current?.status === "ready" && (page > 0 || current.hasNext) && (
+            <nav aria-label="Feed pages" className="mt-8 flex items-center justify-between gap-3 text-sm">
+              <button
+                type="button"
+                disabled={page === 0}
+                onClick={() => changePage(page - 1)}
+                className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 font-medium hover:border-lime-300 disabled:opacity-40"
+              >
+                <ChevronLeft aria-hidden="true" size={16} /> Previous
+              </button>
+              <span className="text-xs font-medium text-zinc-400">Page {page + 1}</span>
+              <button
+                type="button"
+                disabled={!current.hasNext}
+                onClick={() => changePage(page + 1)}
+                className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 font-medium hover:border-lime-300 disabled:opacity-40"
+              >
+                Next <ChevronRight aria-hidden="true" size={16} />
+              </button>
+            </nav>
+          )}
+        </section>
+
+        {/* Right Half (50%): AI, Myanmar & Global Tech Videos */}
+        {showSplitVideos && (
+          <div className="border-t border-zinc-800/80 pt-8 lg:border-t-0 lg:border-l lg:border-zinc-800/80 lg:pt-0 lg:pl-7">
+            <HomeVideoPanel initialVideos={initialVideos} />
           </div>
         )}
-
-        {current?.status === "ready" && (page > 0 || current.hasNext) && (
-          <nav aria-label="Feed pages" className="mt-8 flex items-center justify-between gap-3 text-sm">
-            <button
-              type="button"
-              disabled={page === 0}
-              onClick={() => changePage(page - 1)}
-              className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 font-medium hover:border-lime-300 disabled:opacity-40"
-            >
-              <ChevronLeft aria-hidden="true" size={16} /> Previous
-            </button>
-            <span className="text-xs font-medium text-zinc-400">Page {page + 1}</span>
-            <button
-              type="button"
-              disabled={!current.hasNext}
-              onClick={() => changePage(page + 1)}
-              className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 font-medium hover:border-lime-300 disabled:opacity-40"
-            >
-              Next <ChevronRight aria-hidden="true" size={16} />
-            </button>
-          </nav>
-        )}
-      </section>
+      </div>
     </>
   );
 }

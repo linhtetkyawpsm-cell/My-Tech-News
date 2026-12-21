@@ -3,7 +3,7 @@
 import { Bookmark } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { formatArticleDate } from "@/lib/format";
+import { cleanDisplaySummary, formatArticleDate } from "@/lib/format";
 import type { NewsArticle } from "@/lib/types";
 import ArticleImage from "./ArticleImage";
 
@@ -43,7 +43,8 @@ export default function ArticleCard({
 
   const hasBurmese = Boolean(article.title_mm);
   const displayTitle = article.title_mm || article.title;
-  const displaySummary = article.summary_mm || article.summary_en;
+  const displaySummary =
+    article.summary_mm || cleanDisplaySummary(article.summary_en, article.source);
 
   async function toggleBookmark() {
     if (savingBookmark) return;

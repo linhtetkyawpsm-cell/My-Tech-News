@@ -37,7 +37,7 @@ export default function NavHeader() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-8">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-8">
         <Link
           href="/"
           className="group inline-flex items-center gap-2.5 font-semibold tracking-tight text-zinc-50"
