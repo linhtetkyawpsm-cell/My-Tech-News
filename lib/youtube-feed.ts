@@ -27,7 +27,9 @@ const parser = new Parser<Record<string, unknown>, CustomFeedItem>({
 });
 
 let cachedFeed: { fetchedAt: number; videos: YouTubeVideoItem[] } | null = null;
-const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
+const CONCURRENCY = 18;
+const VIDEOS_PER_CHANNEL = 2;
 
 async function fetchChannelVideos(
   channel: (typeof YOUTUBE_CHANNELS)[number]
@@ -35,7 +37,7 @@ async function fetchChannelVideos(
   const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${channel.id}`;
   try {
     const response = await fetch(feedUrl, {
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(4500),
       headers: {
         "User-Agent": "MyTechNews/1.0",
       },
@@ -45,7 +47,7 @@ async function fetchChannelVideos(
     const feed = await parser.parseString(xml);
 
     const items: YouTubeVideoItem[] = [];
-    for (const item of (feed.items ?? []).slice(0, 6)) {
+    for (const item of (feed.items ?? []).slice(0, 5)) {
       const videoId = item.videoId?.trim();
       const title = item.title?.trim();
       if (!videoId || !title) continue;
@@ -53,7 +55,7 @@ async function fetchChannelVideos(
       const nonHashtagText = title.replace(/#\S+/g, "").trim();
       if (nonHashtagText.length < 6) continue;
 
-      if (items.length >= 4) break;
+      if (items.length >= VIDEOS_PER_CHANNEL) break;
 
       const rawDesc = item.mediaGroup?.["media:description"]?.[0];
       const description =
@@ -67,6 +69,7 @@ async function fetchChannelVideos(
         channel: channel.name,
         channelId: channel.id,
         category: channel.category,
+        country: channel.country,
         publishedAt: item.isoDate ?? item.pubDate ?? null,
         thumbnail: getYouTubeThumbnail(videoId),
         description,
@@ -87,12 +90,27 @@ export async function getYouTubeFeedVideos(): Promise<{
     return { videos: cachedFeed.videos, cached: true };
   }
 
-  const results = await Promise.all(YOUTUBE_CHANNELS.map(fetchChannelVideos));
-  const videos = results.flat().sort((a, b) => {
-    const ta = a.publishedAt ? Date.parse(a.publishedAt) : 0;
-    const tb = b.publishedAt ? Date.parse(b.publishedAt) : 0;
-    return tb - ta;
-  });
+  const allItems: YouTubeVideoItem[] = [];
+  for (let i = 0; i < YOUTUBE_CHANNELS.length; i += CONCURRENCY) {
+    const batch = YOUTUBE_CHANNELS.slice(i, i + CONCURRENCY);
+    const batchResults = await Promise.all(batch.map(fetchChannelVideos));
+    for (const items of batchResults) {
+      allItems.push(...items);
+    }
+  }
+
+  const seenVideoIds = new Set<string>();
+  const videos = allItems
+    .filter((v) => {
+      if (seenVideoIds.has(v.videoId)) return false;
+      seenVideoIds.add(v.videoId);
+      return true;
+    })
+    .sort((a, b) => {
+      const ta = a.publishedAt ? Date.parse(a.publishedAt) : 0;
+      const tb = b.publishedAt ? Date.parse(b.publishedAt) : 0;
+      return tb - ta;
+    });
 
   if (videos.length > 0) {
     cachedFeed = { fetchedAt: Date.now(), videos };

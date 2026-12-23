@@ -2,15 +2,15 @@
 
 import {
   ArrowUpRight,
-  Cpu,
+  Compass,
   FileText,
   Globe,
   KeyRound,
   Link2,
+  MapPin,
   Play,
   PlaySquare,
   RefreshCw,
-  Smartphone,
   Sparkles,
   Unlock,
   X,
@@ -264,9 +264,9 @@ export default function VideosClient({
     ? summaries[summaryCacheKey(selectedVideo.videoId, summaryMode)] ?? null
     : null;
 
-  const aiVideos = videos.filter((v) => v.category === "ai");
+  const europeVideos = videos.filter((v) => v.category === "europe");
+  const asiaVideos = videos.filter((v) => v.category === "asia");
   const myanmarVideos = videos.filter((v) => v.category === "myanmar");
-  const deviceVideos = videos.filter((v) => v.category === "devices");
   const filteredVideos =
     filter === "all" ? videos : videos.filter((v) => v.category === filter);
 
@@ -277,13 +277,13 @@ export default function VideosClient({
         <div>
           <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-lime-300/25 bg-lime-300/10 px-3 py-1 text-xs font-semibold text-lime-300">
             <PlaySquare aria-hidden="true" size={14} />
-            AI · Tech · Myanmar YouTube Hub
+            Europe · Asia · Local Myanmar
           </div>
           <h1 className="text-3xl font-bold tracking-[-0.03em] text-zinc-50 sm:text-5xl">
             Watch & Summarize
           </h1>
           <p className="mt-1.5 text-xs text-zinc-400 sm:text-sm">
-            AI, Global Tech & မြန်မာ Tech YouTuber video တွေကို App ထဲမှာပဲ ကြည့်ပြီး မြန်မာလို အတိုချုပ် / တစ်ပုဒ်လုံးစာ ဖတ်ပါ
+            Europe, Asia & Local Myanmar Tech YouTuber 68 channel တွေကို App ထဲမှာပဲ ကြည့်ပြီး မြန်မာလို အတိုချုပ် / Full Version ဖတ်ပါ
           </p>
         </div>
       </div>
@@ -571,18 +571,18 @@ export default function VideosClient({
         )}
       </div>
 
-      {/* Category Filter Chips */}
+      {/* Regional Category Filter Chips: Europe | Asia | Local Myanmar */}
       <div
         role="group"
-        aria-label="YouTube categories"
+        aria-label="YouTube regional categories"
         className="no-scrollbar -mx-5 mb-6 flex gap-2 overflow-x-auto border-b border-zinc-800/80 px-5 pb-4 sm:mx-0 sm:px-0"
       >
         {(
           [
-            { id: "all", label: "All YouTubers" },
-            { id: "ai", label: "AI & Dev" },
-            { id: "myanmar", label: "မြန်မာ Tech" },
-            { id: "devices", label: "Global Tech & Devices" },
+            { id: "all", label: `All (${videos.length})` },
+            { id: "europe", label: `Europe (${europeVideos.length})` },
+            { id: "asia", label: `Asia (${asiaVideos.length})` },
+            { id: "myanmar", label: `Local Myanmar (${myanmarVideos.length})` },
           ] as const
         ).map((item) => (
           <button
@@ -620,26 +620,26 @@ export default function VideosClient({
         </div>
       ) : filter === "all" ? (
         <div className="space-y-10">
-          {/* 1. AI & Dev First */}
-          {aiVideos.length > 0 && (
+          {/* 1. Europe (& West) */}
+          {europeVideos.length > 0 && (
             <div>
               <div className="mb-4 flex items-center justify-between gap-2">
                 <h2 className="inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
                   <span className="grid size-7 place-items-center rounded-lg border border-lime-300/30 bg-lime-300/10 text-lime-300">
-                    <Cpu aria-hidden="true" size={15} />
+                    <Globe aria-hidden="true" size={15} />
                   </span>
-                  AI & Dev YouTubers
+                  Europe & West
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setFilter("ai")}
+                  onClick={() => setFilter("europe")}
                   className="text-xs font-semibold text-lime-300 hover:underline"
                 >
-                  See all →
+                  See all ({europeVideos.length}) →
                 </button>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {aiVideos.slice(0, 6).map((video) => (
+                {europeVideos.slice(0, 9).map((video) => (
                   <VideoCard
                     key={video.videoId}
                     video={video}
@@ -655,61 +655,61 @@ export default function VideosClient({
             </div>
           )}
 
-          {/* 2. Myanmar Tech YouTubers */}
+          {/* 2. Asia (Singapore, Japan, South Korea, Thailand, India, Indonesia) */}
+          {asiaVideos.length > 0 && (
+            <div>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <h2 className="inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
+                  <span className="grid size-7 place-items-center rounded-lg border border-sky-300/30 bg-sky-300/10 text-sky-300">
+                    <Compass aria-hidden="true" size={15} />
+                  </span>
+                  Asia
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setFilter("asia")}
+                  className="text-xs font-semibold text-sky-300 hover:underline"
+                >
+                  See all ({asiaVideos.length}) →
+                </button>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {asiaVideos.slice(0, 9).map((video) => (
+                  <VideoCard
+                    key={video.videoId}
+                    video={video}
+                    hasSummary={Boolean(
+                      summaries[summaryCacheKey(video.videoId, "summary")] ||
+                        summaries[summaryCacheKey(video.videoId, "full")]
+                    )}
+                    active={selectedVideo?.videoId === video.videoId}
+                    onSelect={() => openVideo(video)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Local Myanmar */}
           {myanmarVideos.length > 0 && (
             <div>
               <div className="mb-4 flex items-center justify-between gap-2">
                 <h2 className="inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
                   <span className="grid size-7 place-items-center rounded-lg border border-amber-300/30 bg-amber-300/10 text-amber-300">
-                    <Globe aria-hidden="true" size={15} />
+                    <MapPin aria-hidden="true" size={15} />
                   </span>
-                  မြန်မာ Tech YouTubers
+                  Local Myanmar
                 </h2>
                 <button
                   type="button"
                   onClick={() => setFilter("myanmar")}
                   className="text-xs font-semibold text-amber-300 hover:underline"
                 >
-                  See all →
+                  See all ({myanmarVideos.length}) →
                 </button>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {myanmarVideos.slice(0, 6).map((video) => (
-                  <VideoCard
-                    key={video.videoId}
-                    video={video}
-                    hasSummary={Boolean(
-                      summaries[summaryCacheKey(video.videoId, "summary")] ||
-                        summaries[summaryCacheKey(video.videoId, "full")]
-                    )}
-                    active={selectedVideo?.videoId === video.videoId}
-                    onSelect={() => openVideo(video)}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 3. Global Tech & Devices */}
-          {deviceVideos.length > 0 && (
-            <div>
-              <div className="mb-4 flex items-center justify-between gap-2">
-                <h2 className="inline-flex items-center gap-2 text-lg font-bold text-zinc-50 sm:text-xl">
-                  <span className="grid size-7 place-items-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200">
-                    <Smartphone aria-hidden="true" size={15} />
-                  </span>
-                  Global Tech & Devices
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setFilter("devices")}
-                  className="text-xs font-semibold text-zinc-300 hover:text-lime-300"
-                >
-                  See all →
-                </button>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {deviceVideos.slice(0, 6).map((video) => (
+                {myanmarVideos.slice(0, 9).map((video) => (
                   <VideoCard
                     key={video.videoId}
                     video={video}
@@ -784,8 +784,8 @@ function VideoCard({
         <span className="absolute right-3 bottom-3 grid size-10 place-items-center rounded-full bg-lime-300 text-zinc-950 shadow-lg transition-transform group-hover:scale-110">
           <Play aria-hidden="true" size={17} className="ml-0.5 fill-current" />
         </span>
-        <span className="absolute bottom-3 left-3 rounded-full border border-zinc-700/70 bg-zinc-950/80 px-2.5 py-1 text-[11px] font-semibold text-zinc-100 backdrop-blur-md">
-          {video.channel}
+        <span className="absolute bottom-3 left-3 max-w-[70%] truncate rounded-full border border-zinc-700/70 bg-zinc-950/80 px-2.5 py-1 text-[11px] font-semibold text-zinc-100 backdrop-blur-md">
+          {video.channel} · {video.country}
         </span>
       </div>
 

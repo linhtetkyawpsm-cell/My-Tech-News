@@ -167,14 +167,14 @@ export default function HomeVideoPanel({
     }
   }
 
-  // Prioritize AI & Myanmar first in "all" view
-  const aiList = initialVideos.filter((v) => v.category === "ai").slice(0, 4);
-  const mmList = initialVideos.filter((v) => v.category === "myanmar").slice(0, 4);
-  const devList = initialVideos.filter((v) => v.category === "devices").slice(0, 2);
+  // Show a balanced mix across Europe, Asia, and Local Myanmar in "all" view
+  const europeList = initialVideos.filter((v) => v.category === "europe").slice(0, 4);
+  const asiaList = initialVideos.filter((v) => v.category === "asia").slice(0, 3);
+  const myanmarList = initialVideos.filter((v) => v.category === "myanmar").slice(0, 3);
 
   const visibleVideos =
     filter === "all"
-      ? [...aiList, ...mmList, ...devList]
+      ? [...europeList, ...asiaList, ...myanmarList]
       : initialVideos.filter((v) => v.category === filter).slice(0, 10);
 
   const activeSummary = selected
@@ -198,14 +198,14 @@ export default function HomeVideoPanel({
         </Link>
       </div>
 
-      {/* Video Category Chips */}
+      {/* Video Category Chips: Europe | Asia | Local Myanmar */}
       <div className="no-scrollbar mb-4 flex gap-1.5 overflow-x-auto pb-1">
         {(
           [
             { id: "all", label: "All" },
-            { id: "ai", label: "AI & Dev" },
-            { id: "myanmar", label: "မြန်မာ Tech" },
-            { id: "devices", label: "Global Tech" },
+            { id: "europe", label: "Europe" },
+            { id: "asia", label: "Asia" },
+            { id: "myanmar", label: "Local Myanmar" },
           ] as const
         ).map((tab) => (
           <button
@@ -421,7 +421,7 @@ export default function HomeVideoPanel({
                     className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/30 to-transparent"
                   />
                   <span className="absolute top-3.5 left-3.5 rounded-full border border-white/15 bg-zinc-950/75 px-3 py-1 text-[11px] font-semibold text-zinc-100 backdrop-blur-md">
-                    {video.channel}
+                    {video.channel} · {video.country}
                   </span>
                   <span className="absolute right-4 bottom-4 grid size-12 place-items-center rounded-full bg-lime-300 text-zinc-950 shadow-[0_0_24px_rgba(190,242,100,0.45)] transition-transform group-hover:scale-110">
                     <Play aria-hidden="true" size={19} className="ml-0.5 fill-current" />
@@ -476,9 +476,11 @@ export default function HomeVideoPanel({
 
               <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
                 <div>
-                  <p className="mb-1 truncate text-[11px] font-semibold text-lime-300">
-                    {video.channel}
-                  </p>
+                  <div className="mb-1 flex items-center gap-1.5 text-[11px]">
+                    <span className="truncate font-semibold text-lime-300">{video.channel}</span>
+                    <span aria-hidden="true" className="text-zinc-600">·</span>
+                    <span className="shrink-0 text-zinc-400">{video.country}</span>
+                  </div>
                   <h3 className="line-clamp-2 text-[14.5px] leading-snug font-semibold text-zinc-50 group-hover:text-lime-200 sm:text-[15.5px]">
                     {video.title}
                   </h3>
