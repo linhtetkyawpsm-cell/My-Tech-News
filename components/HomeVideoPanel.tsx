@@ -23,6 +23,7 @@ import {
   type YouTubeVideoItem,
 } from "@/lib/youtube";
 import { CreativeAiLoader } from "./LoadingVisuals";
+import VoiceExplainPlayer from "./VoiceExplainPlayer";
 
 type Filter = "all" | YouTubeCategory;
 const STORAGE_KEY = "my_tech_news_yt_summaries_v2";
@@ -352,6 +353,16 @@ export default function HomeVideoPanel({
                 <p className="rounded-xl border border-lime-300/20 bg-lime-300/[0.06] p-3 text-xs leading-[1.8] text-zinc-100">
                   {activeSummary.takeaway_mm}
                 </p>
+                <VoiceExplainPlayer
+                  compact
+                  text={[
+                    activeSummary.title_mm,
+                    activeSummary.takeaway_mm,
+                    ...activeSummary.key_points_mm,
+                  ].join("\n")}
+                  label="အသံနဲ့ ရှင်းပြမယ်"
+                  fileName={`yt-${activeSummary.videoId}`}
+                />
                 <ul className="space-y-1.5 text-[13.5px] leading-[1.85] text-zinc-200">
                   {activeSummary.key_points_mm.map((pt, i) => (
                     <li key={i} className="flex gap-2">

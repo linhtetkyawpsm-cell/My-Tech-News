@@ -25,6 +25,7 @@ import type { FilmStatus, NewsArticle } from "@/lib/types";
 import ArticleImage from "./ArticleImage";
 import CleanViewOverlay from "./CleanViewOverlay";
 import { CreativeAiLoader } from "./LoadingVisuals";
+import VoiceExplainPlayer from "./VoiceExplainPlayer";
 
 type Language = "mm" | "en";
 type ReadMode = "summary" | "full";
@@ -773,6 +774,18 @@ export default function ArticleDetailClient({
               )}
             </div>
 
+            <VoiceExplainPlayer
+              text={[
+                article.title_mm || article.title,
+                ...(article.bullets_mm ?? []),
+                ...(readMode === "summary"
+                  ? burmeseParagraphs.slice(0, 2)
+                  : burmeseParagraphs),
+              ].join("\n")}
+              label="ဒီသတင်းကို အသံနဲ့ ရှင်းပြမယ် (Nara Voice)"
+              fileName={`article-${article.id.slice(0, 8)}`}
+            />
+
             {readMode === "summary" && (
               <button
                 type="button"
@@ -952,6 +965,18 @@ export default function ArticleDetailClient({
                     {videoScript.cta_mm}
                   </p>
                 </div>
+
+                {/* Voiceover Generator for Video Script */}
+                <VoiceExplainPlayer
+                  compact
+                  text={[
+                    videoScript.hook_mm,
+                    ...videoScript.script_sections.map((s) => s.content_mm),
+                    videoScript.cta_mm,
+                  ].join("\n")}
+                  label="Video Script ကို Voiceover အသံဖိုင်ထုတ်မယ် (WAV)"
+                  fileName={`video-script-${article.id.slice(0, 8)}`}
+                />
 
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
                   <button

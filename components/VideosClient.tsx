@@ -27,6 +27,7 @@ import {
   type YouTubeVideoItem,
 } from "@/lib/youtube";
 import { CreativeAiLoader, CreativeVideoSkeleton } from "./LoadingVisuals";
+import VoiceExplainPlayer from "./VoiceExplainPlayer";
 
 type VideoFilter = "all" | YouTubeCategory;
 
@@ -495,6 +496,17 @@ export default function VideosClient({
                       {activeSummary.takeaway_mm}
                     </p>
                   </div>
+
+                  <VoiceExplainPlayer
+                    text={[
+                      activeSummary.title_mm,
+                      activeSummary.takeaway_mm,
+                      ...activeSummary.key_points_mm,
+                      activeSummary.summary_mm,
+                    ].join("\n")}
+                    label="Video အနှစ်ချုပ်ကို အသံနဲ့ နားထောင်မယ် (Nara Voice)"
+                    fileName={`yt-${activeSummary.videoId}`}
+                  />
 
                   <div>
                     <h3 className="mb-2.5 text-sm font-semibold text-lime-300">
