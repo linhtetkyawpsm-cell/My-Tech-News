@@ -10,8 +10,8 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { useState } from "react";
-import { CATEGORY_LABELS, httpUrl } from "@/lib/format";
+import { useEffect, useState } from "react";
+import { httpUrl } from "@/lib/format";
 import type { NewsArticle } from "@/lib/types";
 import { CreativeAiLoader } from "./LoadingVisuals";
 
@@ -30,33 +30,20 @@ interface DesignPack {
   slides: DesignSlide[];
 }
 
-const SLIDE_THEMES = [
-  {
-    bg: "from-zinc-950 via-zinc-900 to-lime-950/50",
-    glow: "rgba(190, 242, 100, 0.22)",
-    accent: "#bef264",
-  },
-  {
-    bg: "from-zinc-950 via-[#101816] to-zinc-900",
-    glow: "rgba(52, 211, 153, 0.2)",
-    accent: "#6ee7b7",
-  },
-  {
-    bg: "from-zinc-950 via-[#121620] to-zinc-900",
-    glow: "rgba(56, 189, 248, 0.2)",
-    accent: "#7dd3fc",
-  },
-  {
-    bg: "from-zinc-950 via-[#1a1510] to-zinc-900",
-    glow: "rgba(251, 191, 36, 0.2)",
-    accent: "#fcd34d",
-  },
-  {
-    bg: "from-zinc-950 via-[#161912] to-lime-950/40",
-    glow: "rgba(190, 242, 100, 0.25)",
-    accent: "#bef264",
-  },
-];
+const FRAME_PATHS = [
+  "/design/frame-01.png",
+  "/design/frame-02.png",
+  "/design/frame-03.png",
+  "/design/frame-04.png",
+  "/design/frame-05.png",
+] as const;
+
+const ELEMENT_PATHS = {
+  chip: "/design/elem-chip.jpg",
+  shield: "/design/elem-shield.jpg",
+  search: "/design/elem-search.jpg",
+  chat: "/design/elem-chat.jpg",
+} as const;
 
 function getFallbackCover(article: NewsArticle): string {
   if (article.source === "Hacker News") return "/covers/hacker-news.jpg";
@@ -74,25 +61,35 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function drawRoundedRect(
+function drawCoverImage(
   ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  const scale = Math.max(w / img.width, h / img.height);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+function drawContainImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
   x: number,
   y: number,
   w: number,
   h: number,
-  r: number
+  pad = 0
 ) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
+  const innerW = w - pad * 2;
+  const innerH = h - pad * 2;
+  const scale = Math.min(innerW / img.width, innerH / img.height);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
 }
 
 function wrapLines(
@@ -113,7 +110,6 @@ function wrapLines(
       if (ctx.measureText(candidate).width <= maxWidth) {
         current = candidate;
       } else if (ctx.measureText(word).width > maxWidth) {
-        // Long Burmese token without spaces — wrap by grapheme cluster
         if (current) {
           lines.push(current);
           current = "";
@@ -142,11 +138,129 @@ function wrapLines(
   return trimmed;
 }
 
-async function renderSlideToDataUrl(
+function drawKicker(
+  ctx: CanvasRenderingContext2D,
+  badge: string,
+  x: number,
+  y: number,
+  fontFamily: string,
+  centered = false
+) {
+  const label = `///  ${badge.toUpperCase()}`;
+  ctx.fillStyle = "#bef264";
+  ctx.font = `700 22px ${fontFamily}`;
+  ctx.textAlign = centered ? "center" : "left";
+  ctx.fillText(label, x, y);
+  ctx.textAlign = "left";
+}
+
+function drawTwoToneHeadline(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  startY: number,
+  maxWidth: number,
+  fontSize: number,
+  lineHeight: number,
+  maxLines: number,
+  fontFamily: string,
+  centered = false
+): number {
+  ctx.font = `700 ${fontSize}px ${fontFamily}`;
+  const lines = wrapLines(ctx, text, maxWidth, maxLines);
+  ctx.textAlign = centered ? "center" : "left";
+
+  let y = startY;
+  lines.forEach((line, idx) => {
+    const isAccent = lines.length >= 2 && idx === lines.length - 1;
+    ctx.fillStyle = isAccent ? "#bef264" : "#ffffff";
+    ctx.fillText(line, x, y);
+    y += lineHeight;
+  });
+
+  ctx.textAlign = "left";
+  return y;
+}
+
+function drawBodyLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  startY: number,
+  maxWidth: number,
+  fontSize: number,
+  lineHeight: number,
+  maxLines: number,
+  fontFamily: string,
+  centered = false,
+  color = "#d4d4d8"
+): number {
+  ctx.fillStyle = color;
+  ctx.font = `400 ${fontSize}px ${fontFamily}`;
+  const lines = wrapLines(ctx, text, maxWidth, maxLines);
+  ctx.textAlign = centered ? "center" : "left";
+
+  let y = startY;
+  for (const line of lines) {
+    ctx.fillText(line, x, y);
+    y += lineHeight;
+  }
+
+  ctx.textAlign = "left";
+  return y;
+}
+
+function drawSubtleGridAndGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  ctx.save();
+  ctx.fillStyle = "#080a08";
+  ctx.fillRect(x, y, w, h);
+
+  const glow = ctx.createRadialGradient(
+    x + w / 2,
+    y + h / 2,
+    20,
+    x + w / 2,
+    y + h / 2,
+    Math.max(w, h) * 0.55
+  );
+  glow.addColorStop(0, "rgba(163, 230, 53, 0.22)");
+  glow.addColorStop(1, "rgba(8, 10, 8, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(x, y, w, h);
+
+  ctx.strokeStyle = "rgba(190, 242, 100, 0.08)";
+  ctx.lineWidth = 1;
+  for (let gx = x; gx < x + w; gx += 42) {
+    ctx.beginPath();
+    ctx.moveTo(gx, y);
+    ctx.lineTo(gx, y + h);
+    ctx.stroke();
+  }
+  for (let gy = y; gy < y + h; gy += 42) {
+    ctx.beginPath();
+    ctx.moveTo(x, gy);
+    ctx.lineTo(x + w, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+async function renderBrandedSlide(
   slide: DesignSlide,
-  article: NewsArticle,
-  logoImg: HTMLImageElement | null,
-  heroImg: HTMLImageElement | null
+  frameImg: HTMLImageElement | null,
+  heroImg: HTMLImageElement | null,
+  elements: {
+    chip: HTMLImageElement | null;
+    shield: HTMLImageElement | null;
+    search: HTMLImageElement | null;
+    chat: HTMLImageElement | null;
+  }
 ): Promise<string> {
   const W = 1080;
   const H = 1350;
@@ -156,208 +270,227 @@ async function renderSlideToDataUrl(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
-  const theme = SLIDE_THEMES[(slide.slide_number - 1) % SLIDE_THEMES.length];
   const fontFamily = '"Plus Jakarta Sans", "DesignMyanmar", system-ui, -apple-system, sans-serif';
 
-  // 1. Background base
-  ctx.fillStyle = "#09090b";
+  // Solid dark base behind frame transparent cutout windows
+  ctx.fillStyle = "#090a09";
   ctx.fillRect(0, 0, W, H);
 
-  // Ambient radial glow
-  const rad = ctx.createRadialGradient(W * 0.2, H * 0.18, 40, W * 0.3, H * 0.25, W * 0.9);
-  rad.addColorStop(0, theme.glow);
-  rad.addColorStop(1, "rgba(9, 9, 11, 0)");
-  ctx.fillStyle = rad;
-  ctx.fillRect(0, 0, W, H);
-
-  // Subtle architectural grid
-  ctx.strokeStyle = "rgba(255,255,255,0.035)";
-  ctx.lineWidth = 1;
-  for (let x = 0; x < W; x += 54) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, H);
-    ctx.stroke();
-  }
-  for (let y = 0; y < H; y += 54) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
-  }
-
-  // Slide 1 hero photo banner at top-middle
-  if (slide.slide_number === 1 && heroImg) {
-    const imgX = 72;
-    const imgY = 188;
-    const imgW = W - 144;
-    const imgH = 520;
-
+  // STEP 1: Draw imagery BEHIND each slide's transparent cutout window
+  if (slide.slide_number === 1) {
+    if (heroImg) {
+      drawCoverImage(ctx, heroImg, 0, 140, W, 680);
+    }
+  } else if (slide.slide_number === 2) {
+    // Center rounded cutout window (y: 515..900)
+    drawSubtleGridAndGlow(ctx, 56, 510, W - 112, 395);
+    if (elements.chip) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      drawContainImage(ctx, elements.chip, 68, 520, W - 136, 375, 10);
+      ctx.restore();
+    }
+  } else if (slide.slide_number === 3) {
+    // Top-right rounded square cutout (x: 655..1020, y: 195..560)
+    drawSubtleGridAndGlow(ctx, 650, 195, 375, 370);
+    if (elements.shield) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      drawContainImage(ctx, elements.shield, 665, 205, 345, 345, 8);
+      ctx.restore();
+    }
+  } else if (slide.slide_number === 4) {
+    // Top wide rounded cutout (x: 56..1024, y: 185..635)
+    drawSubtleGridAndGlow(ctx, 56, 185, W - 112, 450);
+    // Subtle neon trend chart line behind magnifying glass
     ctx.save();
-    drawRoundedRect(ctx, imgX, imgY, imgW, imgH, 32);
-    ctx.clip();
-
-    const scale = Math.max(imgW / heroImg.width, imgH / heroImg.height);
-    const dw = heroImg.width * scale;
-    const dh = heroImg.height * scale;
-    ctx.drawImage(heroImg, imgX + (imgW - dw) / 2, imgY + (imgH - dh) / 2, dw, dh);
-
-    const vignette = ctx.createLinearGradient(0, imgY + imgH * 0.45, 0, imgY + imgH);
-    vignette.addColorStop(0, "rgba(9,9,11,0)");
-    vignette.addColorStop(1, "rgba(9,9,11,0.75)");
-    ctx.fillStyle = vignette;
-    ctx.fillRect(imgX, imgY, imgW, imgH);
-    ctx.restore();
-
-    ctx.strokeStyle = "rgba(255,255,255,0.12)";
-    ctx.lineWidth = 2;
-    drawRoundedRect(ctx, imgX, imgY, imgW, imgH, 32);
+    ctx.strokeStyle = "rgba(190, 242, 100, 0.55)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(90, 505);
+    ctx.lineTo(290, 445);
+    ctx.lineTo(480, 480);
+    ctx.lineTo(710, 340);
+    ctx.lineTo(960, 415);
     ctx.stroke();
-  }
-
-  // 2. Top Brand Header (User's Logo + Tech News + Slide Counter)
-  const padX = 72;
-  const headerY = 68;
-
-  if (logoImg) {
-    ctx.save();
-    drawRoundedRect(ctx, padX, headerY, 68, 68, 16);
-    ctx.clip();
-    ctx.drawImage(logoImg, padX, headerY, 68, 68);
     ctx.restore();
-    ctx.strokeStyle = "rgba(190,242,100,0.4)";
-    ctx.lineWidth = 2;
-    drawRoundedRect(ctx, padX, headerY, 68, 68, 16);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = "#fafafa";
-  ctx.font = `700 30px ${fontFamily}`;
-  ctx.fillText("Tech News", padX + 86, headerY + 34);
-
-  ctx.fillStyle = "#bef264";
-  ctx.font = `600 18px ${fontFamily}`;
-  ctx.fillText("AI · TECH · DEVICES", padX + 86, headerY + 60);
-
-  // Slide counter pill (e.g. 01 / 05)
-  const counterText = `0${slide.slide_number} / 05`;
-  ctx.font = `700 22px ${fontFamily}`;
-  const pillW = 136;
-  const pillH = 48;
-  const pillX = W - padX - pillW;
-  const pillY = headerY + 10;
-
-  ctx.fillStyle = "rgba(24,24,27,0.9)";
-  drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 24);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(190,242,100,0.35)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = "#bef264";
-  ctx.textAlign = "center";
-  ctx.fillText(counterText, pillX + pillW / 2, pillY + 32);
-  ctx.textAlign = "left";
-
-  // 3. Slide Content Area
-  let cursorY = slide.slide_number === 1 ? 765 : 230;
-
-  // Badge + Emoji pill
-  const badgeLabel = `${slide.emoji}  ${slide.badge}`;
-  ctx.font = `700 26px ${fontFamily}`;
-  const badgeW = Math.min(ctx.measureText(badgeLabel).width + 52, W - padX * 2);
-  ctx.fillStyle = "rgba(190,242,100,0.12)";
-  drawRoundedRect(ctx, padX, cursorY, badgeW, 54, 27);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(190,242,100,0.35)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = theme.accent;
-  ctx.fillText(badgeLabel, padX + 26, cursorY + 37);
-  cursorY += 108;
-
-  // Headline
-  ctx.fillStyle = "#fafafa";
-  ctx.font = `700 ${slide.slide_number === 1 ? 52 : 50}px ${fontFamily}`;
-  const headlineLines = wrapLines(ctx, slide.headline_mm, W - padX * 2, 4);
-  for (const line of headlineLines) {
-    ctx.fillText(line, padX, cursorY);
-    cursorY += 74;
-  }
-
-  cursorY += 18;
-
-  // Body text
-  ctx.fillStyle = "#d4d4d8";
-  ctx.font = `400 32px ${fontFamily}`;
-  const bodyLines = wrapLines(
-    ctx,
-    slide.body_mm,
-    W - padX * 2,
-    slide.bullets_mm && slide.bullets_mm.length > 0 ? 4 : 8
-  );
-  for (const line of bodyLines) {
-    ctx.fillText(line, padX, cursorY);
-    cursorY += 54;
-  }
-
-  // Optional bullet cards (Slide 3 etc.)
-  if (Array.isArray(slide.bullets_mm) && slide.bullets_mm.length > 0) {
-    cursorY += 16;
-    for (const bullet of slide.bullets_mm.slice(0, 3)) {
-      ctx.font = `500 29px ${fontFamily}`;
-      const bLines = wrapLines(ctx, bullet, W - padX * 2 - 76, 2);
-      const boxH = Math.max(82, bLines.length * 48 + 34);
-      if (cursorY + boxH > H - 150) break;
-
-      ctx.fillStyle = "rgba(24,24,27,0.85)";
-      drawRoundedRect(ctx, padX, cursorY, W - padX * 2, boxH, 20);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(190,242,100,0.22)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.fillStyle = theme.accent;
-      ctx.beginPath();
-      ctx.arc(padX + 32, cursorY + 42, 7, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "#f4f4f5";
-      let by = cursorY + 52;
-      for (const bl of bLines) {
-        ctx.fillText(bl, padX + 58, by);
-        by += 46;
-      }
-      cursorY += boxH + 18;
+    if (elements.search) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      drawContainImage(ctx, elements.search, 120, 200, W - 240, 415, 6);
+      ctx.restore();
+    }
+  } else if (slide.slide_number === 5) {
+    // Center orbital rounded cutout (x: 245..835, y: 195..635)
+    drawSubtleGridAndGlow(ctx, 240, 195, 600, 445);
+    if (elements.chat) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      drawContainImage(ctx, elements.chat, 260, 210, 560, 415, 10);
+      ctx.restore();
     }
   }
 
-  // 4. Footer bar
-  ctx.strokeStyle = "rgba(255,255,255,0.1)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(padX, H - 110);
-  ctx.lineTo(W - padX, H - 110);
-  ctx.stroke();
+  // STEP 2: Overlay the user's exact transparent PNG frame on top
+  if (frameImg) {
+    ctx.drawImage(frameImg, 0, 0, W, H);
+  }
 
-  ctx.fillStyle = "#a1a1aa";
-  ctx.font = `500 22px ${fontFamily}`;
-  ctx.fillText(
-    `${CATEGORY_LABELS[article.category]} · Source: ${article.source}`,
-    padX,
-    H - 58
-  );
+  // STEP 3: Draw Z08-Strong Burmese + Plus Jakarta Sans English typography into the exact safe zones
+  if (slide.slide_number === 1) {
+    drawKicker(ctx, slide.badge, 72, 815, fontFamily);
+    const nextY = drawTwoToneHeadline(
+      ctx,
+      slide.headline_mm,
+      72,
+      892,
+      W - 144,
+      64,
+      84,
+      2,
+      fontFamily
+    );
+    drawBodyLines(
+      ctx,
+      slide.body_mm,
+      72,
+      nextY + 26,
+      W - 144,
+      34,
+      54,
+      2,
+      fontFamily,
+      false,
+      "#e4e4e7"
+    );
+  } else if (slide.slide_number === 2) {
+    drawKicker(ctx, slide.badge, 72, 232, fontFamily);
+    drawTwoToneHeadline(
+      ctx,
+      slide.headline_mm,
+      72,
+      305,
+      W - 144,
+      54,
+      74,
+      2,
+      fontFamily
+    );
+    drawBodyLines(
+      ctx,
+      slide.body_mm,
+      72,
+      965,
+      W - 144,
+      32,
+      54,
+      3,
+      fontFamily
+    );
+  } else if (slide.slide_number === 3) {
+    drawKicker(ctx, slide.badge, 72, 240, fontFamily);
+    drawTwoToneHeadline(
+      ctx,
+      slide.headline_mm,
+      72,
+      315,
+      555,
+      50,
+      72,
+      3,
+      fontFamily
+    );
 
-  ctx.fillStyle = "#bef264";
-  ctx.textAlign = "right";
-  ctx.font = `700 22px ${fontFamily}`;
-  ctx.fillText(
-    slide.slide_number < 5 ? "Swipe →" : "Follow for Tech News ⚡",
-    W - padX,
-    H - 58
-  );
-  ctx.textAlign = "left";
+    const bullets =
+      Array.isArray(slide.bullets_mm) && slide.bullets_mm.length > 0
+        ? slide.bullets_mm.slice(0, 3)
+        : [slide.body_mm];
+
+    const rowYs = [655, 855, 1055];
+    bullets.forEach((rawBullet, idx) => {
+      const baseY = rowYs[idx];
+      const colonIdx = rawBullet.indexOf(":");
+      const itemTitle =
+        colonIdx > 0 && colonIdx < 45 ? rawBullet.slice(0, colonIdx).trim() : rawBullet;
+      const itemDesc =
+        colonIdx > 0 && colonIdx < 45 ? rawBullet.slice(colonIdx + 1).trim() : "";
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `700 32px ${fontFamily}`;
+      const titleLines = wrapLines(ctx, itemTitle, W - 275, 1);
+      ctx.fillText(titleLines[0] || itemTitle, 210, baseY);
+
+      if (itemDesc) {
+        drawBodyLines(
+          ctx,
+          itemDesc,
+          210,
+          baseY + 46,
+          W - 275,
+          26,
+          40,
+          2,
+          fontFamily,
+          false,
+          "#a1a1aa"
+        );
+      }
+    });
+  } else if (slide.slide_number === 4) {
+    drawKicker(ctx, slide.badge, 72, 690, fontFamily);
+    drawTwoToneHeadline(
+      ctx,
+      slide.headline_mm,
+      72,
+      760,
+      W - 144,
+      50,
+      70,
+      2,
+      fontFamily
+    );
+    // Align body text cleanly beside the frame's vertical lime bar (x: 112)
+    drawBodyLines(
+      ctx,
+      slide.body_mm,
+      112,
+      985,
+      W - 180,
+      31,
+      52,
+      3,
+      fontFamily,
+      false,
+      "#e4e4e7"
+    );
+  } else if (slide.slide_number === 5) {
+    drawKicker(ctx, slide.badge, W / 2, 730, fontFamily, true);
+    const nextY = drawTwoToneHeadline(
+      ctx,
+      slide.headline_mm,
+      W / 2,
+      805,
+      W - 160,
+      54,
+      74,
+      2,
+      fontFamily,
+      true
+    );
+    drawBodyLines(
+      ctx,
+      slide.body_mm,
+      W / 2,
+      nextY + 26,
+      W - 180,
+      32,
+      52,
+      3,
+      fontFamily,
+      true,
+      "#d4d4d8"
+    );
+  }
 
   return canvas.toDataURL("image/png");
 }
@@ -371,16 +504,73 @@ export default function DesignStudioCard({
 }) {
   const [open, setOpen] = useState(false);
   const [pack, setPack] = useState<DesignPack | null>(null);
+  const [slideUrls, setSlideUrls] = useState<Record<number, string>>({});
+  const [renderingSlides, setRenderingSlides] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [downloadingIndex, setDownloadingIndex] = useState<number | "all" | null>(null);
 
-  const previewCoverSrc = httpUrl(article.image_url) || getFallbackCover(article);
+  // Render all 5 exact 1080x1350 branded PNGs whenever pack updates
+  useEffect(() => {
+    if (!pack) return;
+    let active = true;
+
+    async function renderAll() {
+      setRenderingSlides(true);
+      try {
+        if (typeof document !== "undefined" && "fonts" in document) {
+          await Promise.allSettled([
+            document.fonts.load('400 32px "DesignMyanmar"'),
+            document.fonts.load('700 54px "DesignMyanmar"'),
+            document.fonts.ready,
+          ]);
+        }
+
+        const articleUrl = httpUrl(article.image_url);
+        const [frames, chip, shield, search, chat, rawHero] = await Promise.all([
+          Promise.all(FRAME_PATHS.map((p) => loadImage(p))),
+          loadImage(ELEMENT_PATHS.chip),
+          loadImage(ELEMENT_PATHS.shield),
+          loadImage(ELEMENT_PATHS.search),
+          loadImage(ELEMENT_PATHS.chat),
+          articleUrl
+            ? loadImage(`/api/image-proxy?url=${encodeURIComponent(articleUrl)}`)
+            : Promise.resolve(null),
+        ]);
+
+        const heroImg = rawHero ?? (await loadImage(getFallbackCover(article)));
+        const elements = { chip, shield, search, chat };
+
+        const urls: Record<number, string> = {};
+        for (const slide of pack!.slides) {
+          const frameImg = frames[slide.slide_number - 1] ?? null;
+          urls[slide.slide_number] = await renderBrandedSlide(
+            slide,
+            frameImg,
+            heroImg,
+            elements
+          );
+        }
+
+        if (active) {
+          setSlideUrls(urls);
+        }
+      } finally {
+        if (active) setRenderingSlides(false);
+      }
+    }
+
+    void renderAll();
+    return () => {
+      active = false;
+    };
+  }, [article, pack]);
 
   async function fetchDesignPack(regenerate = false) {
     setError(null);
     setLoading(true);
+    setSlideUrls({});
     try {
       const response = await fetch("/api/design-pack", {
         method: "POST",
@@ -446,26 +636,6 @@ export default function DesignStudioCard({
     }
   }
 
-  async function loadCanvasAssets() {
-    if (typeof document !== "undefined" && "fonts" in document) {
-      await Promise.allSettled([
-        document.fonts.load('400 32px "DesignMyanmar"'),
-        document.fonts.load('700 50px "DesignMyanmar"'),
-        document.fonts.ready,
-      ]);
-    }
-    const logoImg = await loadImage("/icon-192.png");
-    const articleUrl = httpUrl(article.image_url);
-    let heroImg: HTMLImageElement | null = null;
-    if (articleUrl) {
-      heroImg = await loadImage(`/api/image-proxy?url=${encodeURIComponent(articleUrl)}`);
-    }
-    if (!heroImg) {
-      heroImg = await loadImage(getFallbackCover(article));
-    }
-    return { logoImg, heroImg };
-  }
-
   function triggerDownload(dataUrl: string, filename: string) {
     const a = document.createElement("a");
     a.href = dataUrl;
@@ -475,31 +645,27 @@ export default function DesignStudioCard({
     document.body.removeChild(a);
   }
 
-  async function handleDownloadSlide(slide: DesignSlide) {
-    if (downloadingIndex !== null) return;
-    setDownloadingIndex(slide.slide_number);
-    try {
-      const { logoImg, heroImg } = await loadCanvasAssets();
-      const dataUrl = await renderSlideToDataUrl(slide, article, logoImg, heroImg);
-      triggerDownload(
-        dataUrl,
-        `tech-news-${article.id.slice(0, 6)}-slide-${slide.slide_number}.png`
-      );
-    } finally {
-      setDownloadingIndex(null);
-    }
+  function handleDownloadSlide(slideNumber: number) {
+    const dataUrl = slideUrls[slideNumber];
+    if (!dataUrl || downloadingIndex !== null) return;
+    setDownloadingIndex(slideNumber);
+    triggerDownload(
+      dataUrl,
+      `tech-news-${article.id.slice(0, 6)}-slide-0${slideNumber}.png`
+    );
+    setTimeout(() => setDownloadingIndex(null), 250);
   }
 
   async function handleDownloadAll() {
     if (!pack || downloadingIndex !== null) return;
     setDownloadingIndex("all");
     try {
-      const { logoImg, heroImg } = await loadCanvasAssets();
       for (const slide of pack.slides) {
-        const dataUrl = await renderSlideToDataUrl(slide, article, logoImg, heroImg);
+        const dataUrl = slideUrls[slide.slide_number];
+        if (!dataUrl) continue;
         triggerDownload(
           dataUrl,
-          `tech-news-${article.id.slice(0, 6)}-slide-${slide.slide_number}.png`
+          `tech-news-${article.id.slice(0, 6)}-slide-0${slide.slide_number}.png`
         );
         await new Promise((r) => setTimeout(r, 220));
       }
@@ -507,6 +673,8 @@ export default function DesignStudioCard({
       setDownloadingIndex(null);
     }
   }
+
+  const allReady = pack ? pack.slides.every((s) => Boolean(slideUrls[s.slide_number])) : false;
 
   return (
     <section className="mt-5 rounded-2xl border border-lime-300/25 bg-gradient-to-br from-lime-300/[0.06] via-zinc-900/80 to-zinc-950">
@@ -523,7 +691,7 @@ export default function DesignStudioCard({
           <span>
             Design ထုတ်မယ် (5 Images + Emoji Content)
             <span className="ml-2 hidden rounded-full bg-lime-300/15 px-2 py-0.5 text-[10px] font-bold text-lime-300 sm:inline">
-              With Your Logo
+              Custom Frames + 3D
             </span>
           </span>
         </span>
@@ -539,7 +707,7 @@ export default function DesignStudioCard({
           {loading ? (
             <CreativeAiLoader
               title="5-Slide Carousel Design နဲ့ Emoji Content ဖန်တီးနေပါသည်..."
-              subtitle="သင့် Tech News Logo ပါဝင်တဲ့ 1080×1350 HD ပုံ ၅ ပုံ + Facebook/IG Post Content"
+              subtitle="Custom Frames + 3D Glass Elements + Z08-Strong Font (1080×1350 HD)"
             />
           ) : error ? (
             <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
@@ -558,17 +726,19 @@ export default function DesignStudioCard({
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-lime-300">
                   <Images aria-hidden="true" size={15} />
-                  <span>5 Branded Carousel Images (1080×1350 HD)</span>
+                  <span>5 Custom Frame Carousel Images (1080×1350 HD)</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={downloadingIndex !== null}
+                    disabled={!allReady || downloadingIndex !== null}
                     onClick={() => void handleDownloadAll()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-lime-300 px-3.5 py-2 text-xs font-bold text-zinc-950 transition-colors hover:bg-lime-200 disabled:opacity-50"
                   >
                     <Download aria-hidden="true" size={14} />
-                    {downloadingIndex === "all" ? "Exporting 5 PNGs..." : "Download All 5 Images"}
+                    {downloadingIndex === "all"
+                      ? "Downloading 5 PNGs..."
+                      : "Download All 5 Images"}
                   </button>
                   <button
                     type="button"
@@ -583,107 +753,41 @@ export default function DesignStudioCard({
                 </div>
               </div>
 
-              {/* Horizontal Snap Carousel of all 5 Branded Slides */}
+              {/* Horizontal Snap Carousel of all 5 Rendered 1080x1350 Branded Slides */}
               <div className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-2">
                 {pack.slides.map((slide) => {
-                  const theme = SLIDE_THEMES[(slide.slide_number - 1) % SLIDE_THEMES.length];
-                  const isExporting =
-                    downloadingIndex === slide.slide_number || downloadingIndex === "all";
+                  const dataUrl = slideUrls[slide.slide_number];
 
                   return (
                     <div
                       key={slide.slide_number}
-                      className="flex w-[270px] shrink-0 snap-start flex-col sm:w-[290px]"
+                      className="flex w-[270px] shrink-0 snap-start flex-col sm:w-[295px]"
                     >
-                      {/* 4:5 Live Branded Slide Preview */}
-                      <div
-                        className={`font-design-mm relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-2xl border border-zinc-700/80 bg-gradient-to-br ${theme.bg} p-4 shadow-xl`}
-                      >
-                        {/* Top Header with User's Logo */}
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src="/icon-192.png"
-                              alt="Tech News Logo"
-                              className="size-7 rounded-lg border border-lime-300/40 object-cover"
-                            />
-                            <div className="leading-none">
-                              <p className="text-[11px] font-bold text-zinc-50">Tech News</p>
-                              <p className="mt-0.5 text-[8px] font-semibold tracking-wider text-lime-300">
-                                AI · TECH · DEVICES
-                              </p>
-                            </div>
-                          </div>
-                          <span className="rounded-full border border-lime-300/35 bg-zinc-950/80 px-2 py-0.5 text-[10px] font-bold text-lime-300">
-                            0{slide.slide_number} / 05
-                          </span>
-                        </div>
-
-                        {/* Slide 1 Hero Photo */}
-                        {slide.slide_number === 1 && (
-                          <div className="relative mb-3 aspect-[16/9] w-full overflow-hidden rounded-xl border border-white/10 bg-zinc-950">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={previewCoverSrc}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="size-full object-cover"
-                            />
+                      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-xl">
+                        {dataUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={dataUrl}
+                            alt={`Slide 0${slide.slide_number}: ${slide.headline_mm}`}
+                            className="size-full object-cover"
+                          />
+                        ) : (
+                          <div className="shimmer-surface grid size-full place-items-center text-xs text-zinc-400">
+                            {renderingSlides
+                              ? `Rendering Slide 0${slide.slide_number}...`
+                              : "Preparing..."}
                           </div>
                         )}
-
-                        {/* Badge + Emoji */}
-                        <div className="mb-2">
-                          <span className="inline-flex items-center gap-1 rounded-full border border-lime-300/30 bg-lime-300/10 px-2.5 py-0.5 text-[10px] font-bold text-lime-200">
-                            <span>{slide.emoji}</span>
-                            <span>{slide.badge}</span>
-                          </span>
-                        </div>
-
-                        {/* Headline */}
-                        <h3 className="text-[14.5px] leading-[1.45] font-bold text-zinc-50">
-                          {slide.headline_mm}
-                        </h3>
-
-                        {/* Body */}
-                        <p className="mt-2 line-clamp-5 text-[11.5px] leading-[1.7] text-zinc-300">
-                          {slide.body_mm}
-                        </p>
-
-                        {/* Optional Bullets */}
-                        {Array.isArray(slide.bullets_mm) && slide.bullets_mm.length > 0 && (
-                          <ul className="mt-2.5 space-y-1.5">
-                            {slide.bullets_mm.slice(0, 3).map((b, i) => (
-                              <li
-                                key={i}
-                                className="flex gap-1.5 rounded-lg border border-lime-300/15 bg-zinc-950/60 px-2 py-1 text-[10.5px] leading-[1.55] text-zinc-200"
-                              >
-                                <span className="mt-1.5 size-1 shrink-0 rounded-full bg-lime-300" />
-                                <span className="line-clamp-2">{b}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-
-                        {/* Footer */}
-                        <div className="mt-auto flex items-center justify-between border-t border-white/10 pt-2 text-[9.5px]">
-                          <span className="truncate text-zinc-400">{article.source}</span>
-                          <span className="shrink-0 font-bold text-lime-300">
-                            {slide.slide_number < 5 ? "Swipe →" : "Follow ⚡"}
-                          </span>
-                        </div>
                       </div>
 
-                      {/* Download Individual Slide PNG */}
                       <button
                         type="button"
-                        disabled={downloadingIndex !== null}
-                        onClick={() => void handleDownloadSlide(slide)}
+                        disabled={!dataUrl || downloadingIndex !== null}
+                        onClick={() => handleDownloadSlide(slide.slide_number)}
                         className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
                       >
                         <Download aria-hidden="true" size={13} />
-                        {isExporting ? "Exporting..." : `Download Image ${slide.slide_number}`}
+                        Download Image 0{slide.slide_number}
                       </button>
                     </div>
                   );
