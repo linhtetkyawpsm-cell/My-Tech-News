@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { fetchFullArticleText } from "@/lib/article-extractor";
+import { fetchFullArticleText, isBlockedPageText } from "@/lib/article-extractor";
 import { hasPinSession } from "@/lib/auth";
 import {
   translateArticleToBurmese,
@@ -87,7 +87,9 @@ export async function POST(request: Request) {
       });
     }
 
-    let fullContentEn = article.content_en as string | null;
+    let fullContentEn = isBlockedPageText(article.content_en as string | null)
+      ? null
+      : (article.content_en as string | null);
     if (mode === "full" && (!fullContentEn || fullContentEn.length < 1500)) {
       const extracted = await fetchFullArticleText(article.url);
       if (extracted && extracted.length > (fullContentEn?.length ?? 0)) {

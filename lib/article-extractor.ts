@@ -214,16 +214,49 @@ async function fetchViaJinaReader(safeUrl: URL): Promise<string | null> {
   }
 }
 
+const BOT_BLOCK_PATTERNS = [
+  /blocked by network security/i,
+  /log in to your reddit account/i,
+  /file a ticket/i,
+  /verify you are (a )?human/i,
+  /enable javascript and cookies/i,
+  /please enable cookies/i,
+  /checking your browser before accessing/i,
+  /attention required!?\s*\|?\s*cloudflare/i,
+  /just a moment\.\.\./i,
+  /access to this page has been denied/i,
+  /you have been blocked/i,
+  /unusual traffic from your computer/i,
+];
+
+export function isBlockedPageText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const sample = text.slice(0, 1500);
+  // Real long articles might mention "Cloudflare" or "blocked" in news, so only flag short block pages
+  // or pages with explicit anti-bot / login-wall phrases
+  if (sample.length < 1200) {
+    return BOT_BLOCK_PATTERNS.some((re) => re.test(sample));
+  }
+  return (
+    /blocked by network security/i.test(sample) ||
+    /log in to your reddit account/i.test(sample) ||
+    /verify you are (a )?human/i.test(sample) ||
+    /checking your browser before accessing/i.test(sample)
+  );
+}
+
 export async function fetchFullArticleText(rawUrl: string): Promise<string | null> {
   const safeUrl = isSafePublicUrl(rawUrl);
   if (!safeUrl) return null;
 
-  const direct = await fetchViaDirectHtml(safeUrl);
+  const rawDirect = await fetchViaDirectHtml(safeUrl);
+  const direct = rawDirect && !isBlockedPageText(rawDirect) ? rawDirect : null;
   if (direct && direct.length >= 1200) {
     return direct;
   }
 
-  const reader = await fetchViaJinaReader(safeUrl);
+  const rawReader = await fetchViaJinaReader(safeUrl);
+  const reader = rawReader && !isBlockedPageText(rawReader) ? rawReader : null;
   if (reader && reader.length > (direct?.length ?? 0)) {
     return reader;
   }
