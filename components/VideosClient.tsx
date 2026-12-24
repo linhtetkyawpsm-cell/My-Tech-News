@@ -2,7 +2,9 @@
 
 import {
   ArrowUpRight,
+  Check,
   Compass,
+  Copy,
   FileText,
   Globe,
   KeyRound,
@@ -93,6 +95,7 @@ export default function VideosClient({
   const [pinInput, setPinInput] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -264,6 +267,32 @@ export default function VideosClient({
   const activeSummary = selectedVideo
     ? summaries[summaryCacheKey(selectedVideo.videoId, summaryMode)] ?? null
     : null;
+
+  async function handleCopySummary() {
+    if (!activeSummary) return;
+    const sections =
+      summaryMode === "full" && Array.isArray(activeSummary.sections_mm)
+        ? activeSummary.sections_mm.map((s, i) => `${i + 1}. ${s.heading_mm}\n${s.content_mm}`)
+        : [];
+    const text = [
+      activeSummary.title_mm,
+      `Bottom Line: ${activeSummary.takeaway_mm}`,
+      ["အဓိကအချက်များ:", ...activeSummary.key_points_mm.map((p) => `• ${p}`)].join("\n"),
+      ...sections,
+      activeSummary.summary_mm,
+      `Channel: ${activeSummary.channel}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    } catch {
+      // ignore
+    }
+  }
 
   const europeVideos = videos.filter((v) => v.category === "europe");
   const asiaVideos = videos.filter((v) => v.category === "asia");
@@ -474,14 +503,28 @@ export default function VideosClient({
                         </>
                       )}
                     </span>
-                    <span className="text-[11px] text-zinc-400">
-                      Source:{" "}
-                      {activeSummary.source_type === "transcript"
-                        ? "Full Transcript"
-                        : activeSummary.source_type === "video"
-                          ? "Gemini Video AI"
-                          : "Video Info"}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySummary()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-200 hover:border-lime-300 hover:text-lime-300"
+                      >
+                        {copiedSummary ? (
+                          <Check aria-hidden="true" size={12} className="text-lime-300" />
+                        ) : (
+                          <Copy aria-hidden="true" size={12} />
+                        )}
+                        {copiedSummary ? "Copied!" : "Copy"}
+                      </button>
+                      <span className="text-[11px] text-zinc-400">
+                        Source:{" "}
+                        {activeSummary.source_type === "transcript"
+                          ? "Full Transcript"
+                          : activeSummary.source_type === "video"
+                            ? "Gemini Video AI"
+                            : "Video Info"}
+                      </span>
+                    </div>
                   </div>
 
                   <h2 className="text-xl leading-[1.5] font-bold text-zinc-50 sm:text-2xl">

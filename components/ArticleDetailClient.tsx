@@ -103,7 +103,9 @@ export default function ArticleDetailClient({
   const [videoScript, setVideoScript] = useState<VideoScript | null>(null);
   const [loadingScript, setLoadingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<"headline" | "script" | null>(null);
+  const [copiedField, setCopiedField] = useState<
+    "article" | "headline" | "script" | null
+  >(null);
 
   const scriptSectionRef = useRef<HTMLDivElement>(null);
   const autoRequestedRef = useRef(false);
@@ -398,14 +400,58 @@ export default function ArticleDetailClient({
     ].join("\n");
   }
 
-  async function copyToClipboard(text: string, field: "headline" | "script") {
+  async function copyToClipboard(
+    text: string,
+    field: "article" | "headline" | "script"
+  ) {
+    let copied = false;
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedField(field);
-      setTimeout(() => setCopiedField(null), 1800);
+      copied = true;
     } catch {
-      // ignore clipboard errors
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
     }
+    if (copied) {
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 2000);
+    }
+  }
+
+  function formatCurrentArticleForCopy(): string {
+    if (lang === "mm" && hasTranslation) {
+      const title = article.title_mm || article.title;
+      const bullets =
+        Array.isArray(article.bullets_mm) && article.bullets_mm.length > 0
+          ? ["အဓိကအချက်များ:", ...article.bullets_mm.map((b) => `• ${b}`)].join("\n")
+          : "";
+      const bodyParagraphs = (
+        readMode === "summary" ? burmeseParagraphs.slice(0, 2) : burmeseParagraphs
+      ).map((p) => p.replace(/^##\s+/, ""));
+
+      return [title, bullets, ...bodyParagraphs, `Source: ${article.source}`]
+        .filter(Boolean)
+        .join("\n\n");
+    }
+
+    const bodyParagraphs = (
+      readMode === "full" ? englishFullParagraphs : englishSummaryParagraphs
+    ).map((p) => p.replace(/^##\s+/, ""));
+
+    return [article.title, ...bodyParagraphs, `Source: ${article.source}`]
+      .filter(Boolean)
+      .join("\n\n");
   }
 
   async function handleFilmStatusChange(nextStatus: FilmStatus) {
@@ -583,6 +629,24 @@ export default function ArticleDetailClient({
           >
             <Clapperboard aria-hidden="true" size={15} />
             <span>Video လုပ်မယ်</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void copyToClipboard(formatCurrentArticleForCopy(), "article")}
+            title="Copy article text"
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors sm:text-sm ${
+              copiedField === "article"
+                ? "border-lime-300/50 bg-lime-300/15 text-lime-200"
+                : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-lime-300/50 hover:text-lime-200"
+            }`}
+          >
+            {copiedField === "article" ? (
+              <Check aria-hidden="true" size={15} className="text-lime-300" />
+            ) : (
+              <Copy aria-hidden="true" size={15} />
+            )}
+            <span>{copiedField === "article" ? "Copied!" : "Copy"}</span>
           </button>
 
           <button
@@ -768,10 +832,29 @@ export default function ArticleDetailClient({
               </section>
             )}
 
-            <div className="space-y-5 text-[16px] leading-[1.98] text-zinc-200 sm:text-[17px]">
+            <div className="select-text space-y-5 text-[16px] leading-[1.98] text-zinc-200 sm:text-[17px]">
               {(readMode === "summary" ? burmeseParagraphs.slice(0, 2) : burmeseParagraphs).map(
                 (paragraph, index) => renderRichParagraph(paragraph, index)
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void copyToClipboard(formatCurrentArticleForCopy(), "article")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300"
+              >
+                {copiedField === "article" ? (
+                  <Check aria-hidden="true" size={14} className="text-lime-300" />
+                ) : (
+                  <Copy aria-hidden="true" size={14} />
+                )}
+                {copiedField === "article"
+                  ? "Copy ကူးပြီးပါပြီ!"
+                  : readMode === "full"
+                    ? "ဆောင်းပါးအပြည့် Copy ကူးမယ် (MM)"
+                    : "ဆောင်းပါး Copy ကူးမယ် (MM)"}
+              </button>
             </div>
 
             <VoiceExplainPlayer
@@ -814,7 +897,7 @@ export default function ArticleDetailClient({
           />
         </div>
       ) : (
-        <div className="mt-6 space-y-5 text-[16px] leading-[1.8] text-zinc-200 sm:text-[17px]">
+        <div className="select-text mt-6 space-y-5 text-[16px] leading-[1.8] text-zinc-200 sm:text-[17px]">
           {fullFallbackNote && (
             <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
               {fullFallbackNote}
@@ -829,6 +912,21 @@ export default function ArticleDetailClient({
               No summary excerpt was provided in this RSS feed. Tap Full Article or open the original source.
             </p>
           )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => void copyToClipboard(formatCurrentArticleForCopy(), "article")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300"
+            >
+              {copiedField === "article" ? (
+                <Check aria-hidden="true" size={14} className="text-lime-300" />
+              ) : (
+                <Copy aria-hidden="true" size={14} />
+              )}
+              {copiedField === "article" ? "Copied!" : "Copy Article (EN)"}
+            </button>
+          </div>
 
           {readMode === "summary" && (
             <button
