@@ -38,11 +38,14 @@ const FRAME_PATHS = [
   "/design/frame-05.png",
 ] as const;
 
-const ELEMENT_PATHS = {
-  chip: "/design/elem-chip.jpg",
-  shield: "/design/elem-shield.jpg",
-  search: "/design/elem-search.jpg",
-  chat: "/design/elem-chat.jpg",
+const ELEMENTS_SHEET_PATH = "/design/elements-sheet.jpg";
+
+// Exact quadrant source coordinates inside the 1536x1024 3D elements sprite sheet
+const ELEMENT_RECTS = {
+  chip: { sx: 24, sy: 16, sw: 720, sh: 480 },
+  shield: { sx: 792, sy: 16, sw: 720, sh: 480 },
+  search: { sx: 24, sy: 528, sw: 720, sh: 480 },
+  chat: { sx: 792, sy: 528, sw: 720, sh: 480 },
 } as const;
 
 function getFallbackCover(article: NewsArticle): string {
@@ -75,28 +78,37 @@ function drawCoverImage(
   ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
 }
 
-function drawContainImage(
+function drawSpriteElementCentered(
   ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  pad = 0
+  sheet: HTMLImageElement,
+  rect: { sx: number; sy: number; sw: number; sh: number },
+  destX: number,
+  destY: number,
+  destW: number,
+  destH: number,
+  pad = 24
 ) {
-  const innerW = w - pad * 2;
-  const innerH = h - pad * 2;
-  const scale = Math.min(innerW / img.width, innerH / img.height);
-  const dw = img.width * scale;
-  const dh = img.height * scale;
-  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  const innerW = destW - pad * 2;
+  const innerH = destH - pad * 2;
+  const scale = Math.min(innerW / rect.sw, innerH / rect.sh);
+  const dw = rect.sw * scale;
+  const dh = rect.sh * scale;
+  const dx = destX + (destW - dw) / 2;
+  const dy = destY + (destH - dh) / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(destX, destY, destW, destH);
+  ctx.clip();
+  ctx.globalCompositeOperation = "screen";
+  ctx.drawImage(sheet, rect.sx, rect.sy, rect.sw, rect.sh, dx, dy, dw, dh);
+  ctx.restore();
 }
 
-function wrapLines(
+function wrapAllLines(
   ctx: CanvasRenderingContext2D,
   text: string,
-  maxWidth: number,
-  maxLines: number
+  maxWidth: number
 ): string[] {
   const lines: string[] = [];
   const paragraphs = text.split(/\n+/);
@@ -132,10 +144,7 @@ function wrapLines(
     if (current) lines.push(current);
   }
 
-  if (lines.length <= maxLines) return lines;
-  const trimmed = lines.slice(0, maxLines);
-  trimmed[maxLines - 1] = `${trimmed[maxLines - 1].slice(0, -1)}…`;
-  return trimmed;
+  return lines;
 }
 
 function drawKicker(
@@ -154,20 +163,32 @@ function drawKicker(
   ctx.textAlign = "left";
 }
 
-function drawTwoToneHeadline(
+// Auto-fit headline: shrinks font size smoothly until ALL lines fit completely (ZERO "..." truncation)
+function drawAutoFitTwoToneHeadline(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
   startY: number,
   maxWidth: number,
-  fontSize: number,
-  lineHeight: number,
-  maxLines: number,
+  maxHeight: number,
+  preferredSize: number,
+  minSize: number,
   fontFamily: string,
   centered = false
 ): number {
+  let fontSize = preferredSize;
+  let lineHeight = Math.round(fontSize * 1.32);
+  let lines: string[] = [];
+
+  while (fontSize >= minSize) {
+    ctx.font = `700 ${fontSize}px ${fontFamily}`;
+    lineHeight = Math.round(fontSize * 1.32);
+    lines = wrapAllLines(ctx, text, maxWidth);
+    if (lines.length * lineHeight <= maxHeight) break;
+    fontSize -= 3;
+  }
+
   ctx.font = `700 ${fontSize}px ${fontFamily}`;
-  const lines = wrapLines(ctx, text, maxWidth, maxLines);
   ctx.textAlign = centered ? "center" : "left";
 
   let y = startY;
@@ -182,22 +203,34 @@ function drawTwoToneHeadline(
   return y;
 }
 
-function drawBodyLines(
+// Auto-fit body text: shrinks font size smoothly so the ENTIRE text fits completely (ZERO "..." truncation)
+function drawAutoFitBody(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
   startY: number,
   maxWidth: number,
-  fontSize: number,
-  lineHeight: number,
-  maxLines: number,
+  maxHeight: number,
+  preferredSize: number,
+  minSize: number,
   fontFamily: string,
   centered = false,
-  color = "#d4d4d8"
+  color = "#e4e4e7"
 ): number {
+  let fontSize = preferredSize;
+  let lineHeight = Math.round(fontSize * 1.58);
+  let lines: string[] = [];
+
+  while (fontSize >= minSize) {
+    ctx.font = `400 ${fontSize}px ${fontFamily}`;
+    lineHeight = Math.round(fontSize * 1.58);
+    lines = wrapAllLines(ctx, text, maxWidth);
+    if (lines.length * lineHeight <= maxHeight) break;
+    fontSize -= 2;
+  }
+
   ctx.fillStyle = color;
   ctx.font = `400 ${fontSize}px ${fontFamily}`;
-  const lines = wrapLines(ctx, text, maxWidth, maxLines);
   ctx.textAlign = centered ? "center" : "left";
 
   let y = startY;
@@ -224,12 +257,12 @@ function drawSubtleGridAndGlow(
   const glow = ctx.createRadialGradient(
     x + w / 2,
     y + h / 2,
-    20,
+    18,
     x + w / 2,
     y + h / 2,
-    Math.max(w, h) * 0.55
+    Math.max(w, h) * 0.52
   );
-  glow.addColorStop(0, "rgba(163, 230, 53, 0.22)");
+  glow.addColorStop(0, "rgba(163, 230, 53, 0.24)");
   glow.addColorStop(1, "rgba(8, 10, 8, 0)");
   ctx.fillStyle = glow;
   ctx.fillRect(x, y, w, h);
@@ -255,12 +288,7 @@ async function renderBrandedSlide(
   slide: DesignSlide,
   frameImg: HTMLImageElement | null,
   heroImg: HTMLImageElement | null,
-  elements: {
-    chip: HTMLImageElement | null;
-    shield: HTMLImageElement | null;
-    search: HTMLImageElement | null;
-    chat: HTMLImageElement | null;
-  }
+  elementsSheet: HTMLImageElement | null
 ): Promise<string> {
   const W = 1080;
   const H = 1350;
@@ -279,28 +307,52 @@ async function renderBrandedSlide(
   // STEP 1: Draw imagery BEHIND each slide's transparent cutout window
   if (slide.slide_number === 1) {
     if (heroImg) {
-      drawCoverImage(ctx, heroImg, 0, 140, W, 680);
+      drawCoverImage(ctx, heroImg, 0, 140, W, 660);
     }
   } else if (slide.slide_number === 2) {
-    // Center rounded cutout window (y: 515..900)
-    drawSubtleGridAndGlow(ctx, 56, 510, W - 112, 395);
-    if (elements.chip) {
-      ctx.save();
-      ctx.globalCompositeOperation = "screen";
-      drawContainImage(ctx, elements.chip, 68, 520, W - 136, 375, 10);
-      ctx.restore();
+    // Center rounded cutout window (x: 68..1012, y: 522..888)
+    drawSubtleGridAndGlow(ctx, 56, 512, W - 112, 390);
+    // Subtle glowing circuit lines flanking the CPU chip
+    ctx.save();
+    ctx.strokeStyle = "rgba(190, 242, 100, 0.28)";
+    ctx.lineWidth = 2;
+    for (const ly of [655, 705, 755]) {
+      ctx.beginPath();
+      ctx.moveTo(75, ly);
+      ctx.lineTo(W - 75, ly);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (elementsSheet) {
+      drawSpriteElementCentered(
+        ctx,
+        elementsSheet,
+        ELEMENT_RECTS.chip,
+        68,
+        522,
+        W - 136,
+        366,
+        18
+      );
     }
   } else if (slide.slide_number === 3) {
-    // Top-right rounded square cutout (x: 655..1020, y: 195..560)
+    // Top-right rounded square cutout (x: 665..1012, y: 205..552)
     drawSubtleGridAndGlow(ctx, 650, 195, 375, 370);
-    if (elements.shield) {
-      ctx.save();
-      ctx.globalCompositeOperation = "screen";
-      drawContainImage(ctx, elements.shield, 665, 205, 345, 345, 8);
-      ctx.restore();
+    if (elementsSheet) {
+      drawSpriteElementCentered(
+        ctx,
+        elementsSheet,
+        ELEMENT_RECTS.shield,
+        665,
+        205,
+        347,
+        347,
+        18
+      );
     }
   } else if (slide.slide_number === 4) {
-    // Top wide rounded cutout (x: 56..1024, y: 185..635)
+    // Top wide rounded cutout (x: 68..1012, y: 192..624)
     drawSubtleGridAndGlow(ctx, 56, 185, W - 112, 450);
     // Subtle neon trend chart line behind magnifying glass
     ctx.save();
@@ -314,20 +366,33 @@ async function renderBrandedSlide(
     ctx.lineTo(960, 415);
     ctx.stroke();
     ctx.restore();
-    if (elements.search) {
-      ctx.save();
-      ctx.globalCompositeOperation = "screen";
-      drawContainImage(ctx, elements.search, 120, 200, W - 240, 415, 6);
-      ctx.restore();
+
+    if (elementsSheet) {
+      drawSpriteElementCentered(
+        ctx,
+        elementsSheet,
+        ELEMENT_RECTS.search,
+        68,
+        192,
+        W - 136,
+        432,
+        20
+      );
     }
   } else if (slide.slide_number === 5) {
-    // Center orbital rounded cutout (x: 245..835, y: 195..635)
+    // Center orbital rounded cutout (x: 256..824, y: 202..626)
     drawSubtleGridAndGlow(ctx, 240, 195, 600, 445);
-    if (elements.chat) {
-      ctx.save();
-      ctx.globalCompositeOperation = "screen";
-      drawContainImage(ctx, elements.chat, 260, 210, 560, 415, 10);
-      ctx.restore();
+    if (elementsSheet) {
+      drawSpriteElementCentered(
+        ctx,
+        elementsSheet,
+        ELEMENT_RECTS.chat,
+        256,
+        202,
+        568,
+        424,
+        22
+      );
     }
   }
 
@@ -336,68 +401,70 @@ async function renderBrandedSlide(
     ctx.drawImage(frameImg, 0, 0, W, H);
   }
 
-  // STEP 3: Draw Z08-Strong Burmese + Plus Jakarta Sans English typography into the exact safe zones
+  // STEP 3: Draw Z08-Strong Burmese + Plus Jakarta Sans English with auto-fit (ZERO "..." cutoffs)
   if (slide.slide_number === 1) {
-    drawKicker(ctx, slide.badge, 72, 815, fontFamily);
-    const nextY = drawTwoToneHeadline(
+    drawKicker(ctx, slide.badge, 72, 805, fontFamily);
+    const nextY = drawAutoFitTwoToneHeadline(
       ctx,
       slide.headline_mm,
       72,
-      892,
+      882,
       W - 144,
-      64,
-      84,
-      2,
+      195,
+      62,
+      40,
       fontFamily
     );
-    drawBodyLines(
+    drawAutoFitBody(
       ctx,
       slide.body_mm,
       72,
-      nextY + 26,
+      nextY + 22,
       W - 144,
-      34,
-      54,
-      2,
+      1170 - (nextY + 22),
+      33,
+      23,
       fontFamily,
       false,
       "#e4e4e7"
     );
   } else if (slide.slide_number === 2) {
-    drawKicker(ctx, slide.badge, 72, 232, fontFamily);
-    drawTwoToneHeadline(
+    drawKicker(ctx, slide.badge, 72, 228, fontFamily);
+    drawAutoFitTwoToneHeadline(
       ctx,
       slide.headline_mm,
       72,
-      305,
+      302,
       W - 144,
+      195,
       54,
-      74,
-      2,
+      36,
       fontFamily
     );
-    drawBodyLines(
+    drawAutoFitBody(
       ctx,
       slide.body_mm,
       72,
-      965,
+      952,
       W - 144,
-      32,
-      54,
-      3,
-      fontFamily
+      220,
+      31,
+      21,
+      fontFamily,
+      false,
+      "#e4e4e7"
     );
   } else if (slide.slide_number === 3) {
-    drawKicker(ctx, slide.badge, 72, 240, fontFamily);
-    drawTwoToneHeadline(
+    drawKicker(ctx, slide.badge, 72, 235, fontFamily);
+    drawAutoFitTwoToneHeadline(
       ctx,
       slide.headline_mm,
       72,
-      315,
-      555,
+      308,
+      560,
+      230,
       50,
-      72,
-      3,
+      34,
       fontFamily
     );
 
@@ -406,86 +473,105 @@ async function renderBrandedSlide(
         ? slide.bullets_mm.slice(0, 3)
         : [slide.body_mm];
 
-    const rowYs = [655, 855, 1055];
+    const rowYs = [650, 850, 1050];
     bullets.forEach((rawBullet, idx) => {
       const baseY = rowYs[idx];
       const colonIdx = rawBullet.indexOf(":");
       const itemTitle =
-        colonIdx > 0 && colonIdx < 45 ? rawBullet.slice(0, colonIdx).trim() : rawBullet;
+        colonIdx > 0 && colonIdx < 48 ? rawBullet.slice(0, colonIdx).trim() : rawBullet;
       const itemDesc =
-        colonIdx > 0 && colonIdx < 45 ? rawBullet.slice(colonIdx + 1).trim() : "";
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = `700 32px ${fontFamily}`;
-      const titleLines = wrapLines(ctx, itemTitle, W - 275, 1);
-      ctx.fillText(titleLines[0] || itemTitle, 210, baseY);
+        colonIdx > 0 && colonIdx < 48 ? rawBullet.slice(colonIdx + 1).trim() : "";
 
       if (itemDesc) {
-        drawBodyLines(
+        // Bold title + auto-fit full description below
+        let titleSize = 31;
+        ctx.font = `700 ${titleSize}px ${fontFamily}`;
+        while (titleSize > 23 && ctx.measureText(itemTitle).width > W - 275) {
+          titleSize -= 2;
+          ctx.font = `700 ${titleSize}px ${fontFamily}`;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(itemTitle, 210, baseY);
+
+        drawAutoFitBody(
           ctx,
           itemDesc,
           210,
-          baseY + 46,
+          baseY + 42,
           W - 275,
-          26,
-          40,
-          2,
+          108,
+          25,
+          19,
           fontFamily,
           false,
           "#a1a1aa"
         );
+      } else {
+        drawAutoFitBody(
+          ctx,
+          itemTitle,
+          210,
+          baseY,
+          W - 275,
+          145,
+          28,
+          20,
+          fontFamily,
+          false,
+          "#f4f4f5"
+        );
       }
     });
   } else if (slide.slide_number === 4) {
-    drawKicker(ctx, slide.badge, 72, 690, fontFamily);
-    drawTwoToneHeadline(
+    drawKicker(ctx, slide.badge, 72, 686, fontFamily);
+    drawAutoFitTwoToneHeadline(
       ctx,
       slide.headline_mm,
       72,
-      760,
+      756,
       W - 144,
+      175,
       50,
-      70,
-      2,
+      34,
       fontFamily
     );
     // Align body text cleanly beside the frame's vertical lime bar (x: 112)
-    drawBodyLines(
+    drawAutoFitBody(
       ctx,
       slide.body_mm,
       112,
-      985,
+      978,
       W - 180,
-      31,
-      52,
-      3,
+      195,
+      30,
+      20,
       fontFamily,
       false,
       "#e4e4e7"
     );
   } else if (slide.slide_number === 5) {
-    drawKicker(ctx, slide.badge, W / 2, 730, fontFamily, true);
-    const nextY = drawTwoToneHeadline(
+    drawKicker(ctx, slide.badge, W / 2, 720, fontFamily, true);
+    const nextY = drawAutoFitTwoToneHeadline(
       ctx,
       slide.headline_mm,
       W / 2,
-      805,
+      794,
       W - 160,
+      175,
       54,
-      74,
-      2,
+      36,
       fontFamily,
       true
     );
-    drawBodyLines(
+    drawAutoFitBody(
       ctx,
       slide.body_mm,
       W / 2,
-      nextY + 26,
+      nextY + 22,
       W - 180,
-      32,
-      52,
-      3,
+      1175 - (nextY + 22),
+      31,
+      21,
       fontFamily,
       true,
       "#d4d4d8"
@@ -528,19 +614,15 @@ export default function DesignStudioCard({
         }
 
         const articleUrl = httpUrl(article.image_url);
-        const [frames, chip, shield, search, chat, rawHero] = await Promise.all([
+        const [frames, elementsSheet, rawHero] = await Promise.all([
           Promise.all(FRAME_PATHS.map((p) => loadImage(p))),
-          loadImage(ELEMENT_PATHS.chip),
-          loadImage(ELEMENT_PATHS.shield),
-          loadImage(ELEMENT_PATHS.search),
-          loadImage(ELEMENT_PATHS.chat),
+          loadImage(ELEMENTS_SHEET_PATH),
           articleUrl
             ? loadImage(`/api/image-proxy?url=${encodeURIComponent(articleUrl)}`)
             : Promise.resolve(null),
         ]);
 
         const heroImg = rawHero ?? (await loadImage(getFallbackCover(article)));
-        const elements = { chip, shield, search, chat };
 
         const urls: Record<number, string> = {};
         for (const slide of pack!.slides) {
@@ -549,7 +631,7 @@ export default function DesignStudioCard({
             slide,
             frameImg,
             heroImg,
-            elements
+            elementsSheet
           );
         }
 
@@ -799,7 +881,7 @@ export default function DesignStudioCard({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lime-300">
                     <Sparkles aria-hidden="true" size={14} />
-                    Post Content (Emoji ပါပြီးသား)
+                    Post Content (အပြည့်အစုံ + Emoji ပါပြီးသား)
                   </span>
                   <button
                     type="button"
