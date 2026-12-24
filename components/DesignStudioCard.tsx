@@ -157,7 +157,7 @@ async function renderSlideToDataUrl(
   if (!ctx) throw new Error("Canvas unavailable");
 
   const theme = SLIDE_THEMES[(slide.slide_number - 1) % SLIDE_THEMES.length];
-  const fontFamily = '"Noto Sans Myanmar", "Inter", system-ui, -apple-system, sans-serif';
+  const fontFamily = '"Plus Jakarta Sans", "CustomMyanmar", system-ui, -apple-system, sans-serif';
 
   // 1. Background base
   ctx.fillStyle = "#09090b";
@@ -448,7 +448,12 @@ export default function DesignStudioCard({
 
   async function loadCanvasAssets() {
     if (typeof document !== "undefined" && "fonts" in document) {
-      await document.fonts.ready;
+      await Promise.allSettled([
+        document.fonts.load('400 32px "CustomMyanmar"'),
+        document.fonts.load('500 32px "CustomMyanmar"'),
+        document.fonts.load('700 50px "CustomMyanmar"'),
+        document.fonts.ready,
+      ]);
     }
     const logoImg = await loadImage("/icon-192.png");
     const articleUrl = httpUrl(article.image_url);
