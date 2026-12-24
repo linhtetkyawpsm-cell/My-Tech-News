@@ -184,6 +184,77 @@ export async function generateBurmeseVideoScript(input: {
   return videoScriptSchema.parse(parsed);
 }
 
+const designPackSchema = z.object({
+  caption_mm: z.string().min(1),
+  hashtags: z.array(z.string().min(1)).min(2).max(10),
+  slides: z
+    .array(
+      z.object({
+        slide_number: z.number().int().min(1).max(5),
+        badge: z.string().min(1),
+        emoji: z.string().min(1),
+        headline_mm: z.string().min(1),
+        body_mm: z.string().min(1),
+        bullets_mm: z.array(z.string().min(1)).max(4).optional(),
+      })
+    )
+    .length(5),
+});
+
+export type DesignPackResult = z.infer<typeof designPackSchema>;
+
+export async function generateDesignPackInBurmese(input: {
+  title: string;
+  summary_en: string | null;
+  content_en: string | null;
+  summary_mm?: string | null;
+  source: string;
+  category: NewsCategory;
+}): Promise<DesignPackResult> {
+  const { ai, model } = getGeminiClient();
+
+  const sourceBody = (input.content_en || input.summary_mm || input.summary_en || "").slice(
+    0,
+    12_000
+  );
+
+  const prompt = [
+    "You are a top Myanmar Tech Social Media Content Creator & Carousel Designer (Facebook Page / Instagram / TikTok Photo Carousel).",
+    "Turn this tech news article into a complete 5-image carousel design pack + engaging Burmese social media post caption with fitting Emojis.",
+    "STRICT RULES:",
+    "- Write natural, engaging, modern Burmese (tech-page tone, friendly & informative). Keep tech terms, product names, chip names, and acronyms (AI, LLM, GPU, iPhone, MacBook, OpenAI, Nvidia, etc.) in English inline.",
+    "- caption_mm: A ready-to-post Burmese social media caption (3 to 5 short paragraphs / bullet points separated by \\n\\n) with fitting Emojis (🚀, 🔥, ⚡, 💡, 📱, 🤖, 👇, etc.) and an engaging closing question for comments.",
+    "- hashtags: 4 to 7 relevant hashtags (e.g., '#TechNews', '#AI', '#MyanmarTech').",
+    "- slides: EXACTLY 5 slides (slide_number 1 to 5) designed to look crisp and scannable on 4:5 portrait social graphics:",
+    "  - Slide 1 (badge: 'BREAKING' or 'TECH UPDATE'): Punchy short Burmese cover headline_mm (max ~65 chars) + 1 short subtitle sentence in body_mm.",
+    "  - Slide 2 (badge: 'ဘာဖြစ်တာလဲ'): Clear explanation of the news in headline_mm + concise 2-sentence body_mm.",
+    "  - Slide 3 (badge: 'အဓိကအချက်များ'): Short headline_mm + 1-line body_mm + 3 crisp bullets_mm.",
+    "  - Slide 4 (badge: 'ဘာကြောင့်အရေးကြီးလဲ'): Why it matters / impact on users or industry in headline_mm + 2-sentence body_mm.",
+    "  - Slide 5 (badge: 'နိဂုံးချုပ်'): Bottom-line takeaway in headline_mm + engaging CTA sentence in body_mm asking followers what they think.",
+    "- Every slide MUST include a fitting single emoji in 'emoji'. Keep slide text concise so it renders beautifully on a 1080x1350 graphic without overflowing.",
+    "- Stick strictly to facts present in the article. Do NOT fabricate prices or specs.",
+    "- Return ONLY valid JSON matching this exact shape:",
+    '{ "caption_mm": "...", "hashtags": ["#TechNews", "#AI"], "slides": [{ "slide_number": 1, "badge": "TECH UPDATE", "emoji": "🚀", "headline_mm": "...", "body_mm": "...", "bullets_mm": [] }] }',
+    "",
+    `Source: ${input.source}`,
+    `Category: ${input.category}`,
+    `Title: ${input.title}`,
+    sourceBody ? `Article Details:\n${sourceBody}` : "",
+  ].join("\n");
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: prompt,
+    config: {
+      responseMimeType: "application/json",
+      maxOutputTokens: 4096,
+    },
+  });
+
+  const parsed = parseJsonResponse(response.text);
+  return designPackSchema.parse(parsed);
+}
+
 const techTermsSchema = z.object({
   terms: z
     .array(

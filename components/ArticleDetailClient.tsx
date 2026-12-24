@@ -24,6 +24,7 @@ import { CATEGORY_LABELS, formatArticleDate, httpUrl } from "@/lib/format";
 import type { FilmStatus, NewsArticle } from "@/lib/types";
 import ArticleImage from "./ArticleImage";
 import CleanViewOverlay from "./CleanViewOverlay";
+import DesignStudioCard from "./DesignStudioCard";
 import { CreativeAiLoader } from "./LoadingVisuals";
 import VoiceExplainPlayer from "./VoiceExplainPlayer";
 
@@ -1162,6 +1163,12 @@ export default function ArticleDetailClient({
           </div>
         )}
       </section>
+
+      {/* Design Studio (5 Branded Images + Emoji Content) */}
+      <DesignStudioCard
+        article={article}
+        onRequirePin={() => setNeedsPinUnlock(true)}
+      />
 
       {/* Personal Note & Video Queue */}
       <section className="mt-5 rounded-2xl border border-zinc-800/90 bg-zinc-900/60 p-5">
