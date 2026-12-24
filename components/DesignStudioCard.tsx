@@ -298,7 +298,7 @@ async function renderBrandedSlide(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
-  const fontFamily = '"Plus Jakarta Sans", "DesignMyanmar", system-ui, -apple-system, sans-serif';
+  const fontFamily = '"Plus Jakarta Sans", "CustomMyanmar", system-ui, -apple-system, sans-serif';
 
   // Solid dark base behind frame transparent cutout windows
   ctx.fillStyle = "#090a09";
@@ -607,8 +607,8 @@ export default function DesignStudioCard({
       try {
         if (typeof document !== "undefined" && "fonts" in document) {
           await Promise.allSettled([
-            document.fonts.load('400 32px "DesignMyanmar"'),
-            document.fonts.load('700 54px "DesignMyanmar"'),
+            document.fonts.load('400 32px "CustomMyanmar"'),
+            document.fonts.load('700 54px "CustomMyanmar"'),
             document.fonts.ready,
           ]);
         }
@@ -789,7 +789,7 @@ export default function DesignStudioCard({
           {loading ? (
             <CreativeAiLoader
               title="5-Slide Carousel Design နဲ့ Emoji Content ဖန်တီးနေပါသည်..."
-              subtitle="Custom Frames + 3D Glass Elements + Z08-Strong Font (1080×1350 HD)"
+              subtitle="Custom Frames + 3D Glass Elements + Z06-Walone Font (1080×1350 HD)"
             />
           ) : error ? (
             <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
