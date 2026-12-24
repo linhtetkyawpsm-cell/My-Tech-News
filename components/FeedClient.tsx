@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Globe,
   Hash,
   Newspaper,
   PlaySquare,
@@ -19,7 +20,7 @@ import type { NewsCategory } from "@/lib/types";
 import type { YouTubeVideoItem } from "@/lib/youtube";
 import ArticleCard, { type FeedArticle } from "./ArticleCard";
 import HomeVideoPanel from "./HomeVideoPanel";
-import { CreativeFeedSkeleton } from "./LoadingVisuals";
+import { CreativeAiLoader, CreativeFeedSkeleton } from "./LoadingVisuals";
 
 // AI & Tech prioritized first, then Devices & Others
 const CATEGORY_LABELS = {
@@ -51,6 +52,7 @@ type FeedResult =
       aiTechArticles?: FeedArticle[];
       deviceArticles?: FeedArticle[];
       hasNext: boolean;
+      liveSources?: string[];
     };
 
 function quoteSearchTerm(term: string) {
@@ -97,6 +99,7 @@ export default function FeedClient({
   const [keywordsLoaded, setKeywordsLoaded] = useState(
     !feedConfigured || Array.isArray(initialKeywords)
   );
+  const [liveSearchingKey, setLiveSearchingKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!feedConfigured || Array.isArray(initialKeywords)) return;
@@ -222,7 +225,9 @@ export default function FeedClient({
 
         if (term) {
           const pattern = quoteSearchTerm(term);
-          query = query.or(`title.imatch.${pattern},summary_en.imatch.${pattern}`);
+          query = query.or(
+            `title.imatch.${pattern},summary_en.imatch.${pattern},title_mm.imatch.${pattern},summary_mm.imatch.${pattern}`
+          );
         }
 
         const { data, error } = await query.abortSignal(controller.signal);
@@ -230,6 +235,42 @@ export default function FeedClient({
         if (error) throw error;
 
         const rows = (data ?? []) as FeedArticle[];
+
+        // If searching locally returned 0 matches, automatically search live across our configured websites
+        if (term.length >= 2 && page === 0 && rows.length === 0) {
+          setLiveSearchingKey(key);
+          try {
+            const liveRes = await fetch("/api/search/live", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ query: term }),
+              signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
+            if (liveRes.ok) {
+              const livePayload = (await liveRes.json()) as {
+                articles?: FeedArticle[];
+                sources?: string[];
+              };
+              const liveArticles = livePayload.articles ?? [];
+              setResult({
+                key,
+                status: "ready",
+                articles: liveArticles,
+                hasNext: false,
+                liveSources: livePayload.sources ?? [],
+              });
+              return;
+            }
+          } catch {
+            if (controller.signal.aborted) return;
+          } finally {
+            if (!controller.signal.aborted) {
+              setLiveSearchingKey((curr) => (curr === key ? null : curr));
+            }
+          }
+        }
+
         setResult({
           key,
           status: "ready",
@@ -256,6 +297,46 @@ export default function FeedClient({
     setPage(nextPage);
     headingRef.current?.focus();
   }
+
+  async function triggerManualLiveSearch() {
+    if (term.length < 2 || liveSearchingKey === key) return;
+    setLiveSearchingKey(key);
+    try {
+      const liveRes = await fetch("/api/search/live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: term }),
+      });
+      if (!liveRes.ok) return;
+      const livePayload = (await liveRes.json()) as {
+        articles?: FeedArticle[];
+        sources?: string[];
+      };
+      const liveArticles = livePayload.articles ?? [];
+      if (liveArticles.length === 0) return;
+
+      setResult((prev) => {
+        const existing = prev?.status === "ready" && prev.key === key ? prev.articles : [];
+        const seen = new Set(existing.map((a) => a.id));
+        const merged = [...existing, ...liveArticles.filter((a) => !seen.has(a.id))];
+        return {
+          key,
+          status: "ready",
+          articles: merged,
+          hasNext: prev?.status === "ready" ? prev.hasNext : false,
+          liveSources: livePayload.sources ?? [],
+        };
+      });
+    } finally {
+      setLiveSearchingKey((curr) => (curr === key ? null : curr));
+    }
+  }
+
+  const isLiveSearching = liveSearchingKey === key;
+  const liveSources =
+    current?.status === "ready" && Array.isArray(current.liveSources)
+      ? current.liveSources
+      : [];
 
   return (
     <>
@@ -363,19 +444,48 @@ export default function FeedClient({
           aria-busy={pending}
           className="min-w-0"
         >
-          <h2
-            id="feed-heading"
-            ref={headingRef}
-            tabIndex={-1}
-            className={isCuratedHome ? "sr-only" : "mb-4 text-xl font-semibold tracking-tight"}
-          >
-            {heading}
-          </h2>
+          <div className={isCuratedHome ? "sr-only" : "mb-4 flex flex-wrap items-center justify-between gap-2"}>
+            <h2
+              id="feed-heading"
+              ref={headingRef}
+              tabIndex={-1}
+              className="text-xl font-semibold tracking-tight"
+            >
+              {heading}
+            </h2>
+            {term.length >= 2 && !isLiveSearching && (
+              <button
+                type="button"
+                onClick={() => void triggerManualLiveSearch()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-lime-300/35 bg-lime-300/10 px-3 py-1.5 text-xs font-semibold text-lime-200 transition-colors hover:bg-lime-300/20"
+              >
+                <Globe aria-hidden="true" size={13} />
+                Website တွေမှာ ထပ်ရှာမယ်
+              </button>
+            )}
+          </div>
+
+          {liveSources.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-lime-300/25 bg-lime-300/[0.07] px-4 py-2.5 text-xs text-lime-200">
+              <Globe aria-hidden="true" size={14} className="shrink-0 text-lime-300" />
+              <span>
+                Live fetched from{" "}
+                <strong className="font-semibold text-lime-100">
+                  {liveSources.join(", ")}
+                </strong>
+              </span>
+            </div>
+          )}
 
           {!feedConfigured ? (
             <p role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 text-zinc-300">
               Connect Supabase to load your news feed.
             </p>
+          ) : isLiveSearching ? (
+            <CreativeAiLoader
+              title={`"${term}" ကို Tech News Website တွေမှာ တိုက်ရိုက်သွားရှာနေပါသည်...`}
+              subtitle="TechCrunch, 9to5Mac, 9to5Google, The Verge, Engadget, Wired, GSMArena, Hacker News"
+            />
           ) : pending ? (
             <CreativeFeedSkeleton featured={false} count={4} />
           ) : current?.status === "error" ? (
