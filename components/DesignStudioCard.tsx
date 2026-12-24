@@ -157,7 +157,7 @@ async function renderSlideToDataUrl(
   if (!ctx) throw new Error("Canvas unavailable");
 
   const theme = SLIDE_THEMES[(slide.slide_number - 1) % SLIDE_THEMES.length];
-  const fontFamily = '"Plus Jakarta Sans", "CustomMyanmar", system-ui, -apple-system, sans-serif';
+  const fontFamily = '"Plus Jakarta Sans", "DesignMyanmar", system-ui, -apple-system, sans-serif';
 
   // 1. Background base
   ctx.fillStyle = "#09090b";
@@ -449,9 +449,8 @@ export default function DesignStudioCard({
   async function loadCanvasAssets() {
     if (typeof document !== "undefined" && "fonts" in document) {
       await Promise.allSettled([
-        document.fonts.load('400 32px "CustomMyanmar"'),
-        document.fonts.load('500 32px "CustomMyanmar"'),
-        document.fonts.load('700 50px "CustomMyanmar"'),
+        document.fonts.load('400 32px "DesignMyanmar"'),
+        document.fonts.load('700 50px "DesignMyanmar"'),
         document.fonts.ready,
       ]);
     }
@@ -598,7 +597,7 @@ export default function DesignStudioCard({
                     >
                       {/* 4:5 Live Branded Slide Preview */}
                       <div
-                        className={`relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-2xl border border-zinc-700/80 bg-gradient-to-br ${theme.bg} p-4 shadow-xl`}
+                        className={`font-design-mm relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-2xl border border-zinc-700/80 bg-gradient-to-br ${theme.bg} p-4 shadow-xl`}
                       >
                         {/* Top Header with User's Logo */}
                         <div className="mb-3 flex items-center justify-between gap-2">

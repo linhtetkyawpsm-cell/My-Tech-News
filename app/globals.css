@@ -3,16 +3,7 @@
 @font-face {
   font-family: "CustomMyanmar";
   src: url("/fonts/Z06-Walone-Thin.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+1000-109F, U+200C-200D, U+25CC, U+A9E0-A9FF, U+AA60-AA7F;
-}
-
-@font-face {
-  font-family: "CustomMyanmar";
-  src: url("/fonts/Z08-Strong-Medium.ttf") format("truetype");
-  font-weight: 500 600;
+  font-weight: 100 500;
   font-style: normal;
   font-display: swap;
   unicode-range: U+1000-109F, U+200C-200D, U+25CC, U+A9E0-A9FF, U+AA60-AA7F;
@@ -21,10 +12,23 @@
 @font-face {
   font-family: "CustomMyanmar";
   src: url("/fonts/Z06-Walone-Bold.ttf") format("truetype");
-  font-weight: 700 900;
+  font-weight: 600 900;
   font-style: normal;
   font-display: swap;
   unicode-range: U+1000-109F, U+200C-200D, U+25CC, U+A9E0-A9FF, U+AA60-AA7F;
+}
+
+@font-face {
+  font-family: "DesignMyanmar";
+  src: url("/fonts/Z08-Strong-Medium.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1000-109F, U+200C-200D, U+25CC, U+A9E0-A9FF, U+AA60-AA7F;
+}
+
+.font-design-mm {
+  font-family: var(--font-en), "DesignMyanmar", ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
 @theme inline {
