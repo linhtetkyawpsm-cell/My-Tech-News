@@ -1,6 +1,11 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import {
+  sanitizeBurmeseText,
+  sanitizeStringArray,
+  STRICT_BURMESE_SCRIPT_RULE,
+} from "./burmese-sanitize";
 import type { YouTubeSummary, YouTubeSummaryMode } from "./youtube";
 
 const quickSummarySchema = z.object({
@@ -153,6 +158,7 @@ function buildRules(mode: YouTubeSummaryMode): string {
       "Rules:",
       "- Write naturally in modern, conversational Burmese as if one tech-savvy friend is thoroughly explaining the entire video to another.",
       "- Keep established technical terms, product names, chip names, AI model names, and acronyms (e.g., API, LLM, GPU, NPU, iOS, MacBook, OpenAI, Gemini, Claude, Benchmark) in English inline with Burmese sentences.",
+      STRICT_BURMESE_SCRIPT_RULE,
       "- In sections_mm, break the entire video down into 4 to 7 clear, ordered sections (each with heading_mm and detailed multi-sentence content_mm covering specs, arguments, comparisons, demos, pros/cons, and examples mentioned).",
       "- In key_points_mm, provide 5 to 7 concise key takeaways.",
       "- In summary_mm, write a well-structured overview (2-3 paragraphs separated by \\n\\n).",
@@ -167,6 +173,7 @@ function buildRules(mode: YouTubeSummaryMode): string {
     "Rules:",
     "- Write naturally as if one tech-savvy friend is explaining what this YouTuber talked about in the video.",
     "- Keep established technical terms, product names, chip names, AI model names, and acronyms (e.g., API, LLM, GPU, NPU, iOS, MacBook, OpenAI, Gemini, Claude) in English inline with Burmese sentences.",
+    STRICT_BURMESE_SCRIPT_RULE,
     "- Separate paragraphs in summary_mm with double newlines (\\n\\n) for easy mobile reading.",
     "- Provide 3 to 5 clear bullet points in key_points_mm covering the main ideas from the video.",
     "- Provide 1 concise bottom-line sentence in takeaway_mm.",
@@ -177,9 +184,25 @@ function buildRules(mode: YouTubeSummaryMode): string {
 
 function validateOutput(raw: unknown, mode: YouTubeSummaryMode) {
   if (mode === "full") {
-    return fullSummarySchema.parse(raw);
+    const parsed = fullSummarySchema.parse(raw);
+    return {
+      title_mm: sanitizeBurmeseText(parsed.title_mm),
+      summary_mm: sanitizeBurmeseText(parsed.summary_mm),
+      key_points_mm: sanitizeStringArray(parsed.key_points_mm),
+      takeaway_mm: sanitizeBurmeseText(parsed.takeaway_mm),
+      sections_mm: parsed.sections_mm.map((s) => ({
+        heading_mm: sanitizeBurmeseText(s.heading_mm),
+        content_mm: sanitizeBurmeseText(s.content_mm),
+      })),
+    };
   }
-  return quickSummarySchema.parse(raw);
+  const parsed = quickSummarySchema.parse(raw);
+  return {
+    title_mm: sanitizeBurmeseText(parsed.title_mm),
+    summary_mm: sanitizeBurmeseText(parsed.summary_mm),
+    key_points_mm: sanitizeStringArray(parsed.key_points_mm),
+    takeaway_mm: sanitizeBurmeseText(parsed.takeaway_mm),
+  };
 }
 
 export async function summarizeYouTubeVideoInBurmese(input: {

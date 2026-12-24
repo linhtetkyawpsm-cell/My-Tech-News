@@ -1,6 +1,11 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import {
+  sanitizeBurmeseText,
+  sanitizeStringArray,
+  STRICT_BURMESE_SCRIPT_RULE,
+} from "./burmese-sanitize";
 import type { NewsCategory } from "./types";
 
 function getGeminiClient() {
@@ -57,6 +62,7 @@ export async function translateArticleToBurmese(input: {
     "Rules:",
     "- Translate naturally as if one tech-savvy friend is explaining the news to another. Do NOT translate literally word-for-word.",
     "- Keep established technical terms, product names, chip names, and acronyms (e.g., API, LLM, GPU, NPU, OLED, Open-source, Benchmark, iOS, MacBook, iPhone) in English inline with Burmese sentences.",
+    STRICT_BURMESE_SCRIPT_RULE,
     "- Stick strictly to facts present in the source text. Do NOT invent specs, dates, or prices.",
     "- Return ONLY valid JSON matching this exact shape:",
     '{ "title_mm": "...", "summary_mm": "...", "bullets_mm": ["ဘာဖြစ်တာလဲ: ...", "ဘာကြောင့် အရေးကြီးတာလဲ: ...", "ဘယ်သူတွေအတွက် သက်ရောက်မှုရှိလဲ: ..."] }',
@@ -75,8 +81,12 @@ export async function translateArticleToBurmese(input: {
     },
   });
 
-  const parsed = parseJsonResponse(response.text);
-  return translationSchema.parse(parsed);
+  const parsed = translationSchema.parse(parseJsonResponse(response.text));
+  return {
+    title_mm: sanitizeBurmeseText(parsed.title_mm),
+    summary_mm: sanitizeBurmeseText(parsed.summary_mm),
+    bullets_mm: sanitizeStringArray(parsed.bullets_mm),
+  };
 }
 
 export async function translateFullArticleToBurmese(input: {
@@ -97,6 +107,7 @@ export async function translateFullArticleToBurmese(input: {
     "- Preserve subheadings by prefixing them with '## ' on their own paragraph, and separate every paragraph cleanly with double newlines (\\n\\n) inside summary_mm.",
     "- Use natural, modern conversational Burmese (not stiff word-for-word translation).",
     "- Keep established technical terms, product names, chip names, company names, and acronyms (e.g., API, LLM, GPU, NPU, OLED, Open-source, Benchmark, iOS, MacBook, iPhone, OpenAI, Nvidia) in English inline with Burmese sentences.",
+    STRICT_BURMESE_SCRIPT_RULE,
     "- Stick strictly to facts present in the source text. Do NOT invent specs, dates, or prices.",
     "- Also provide 3 concise takeaway bullets in bullets_mm.",
     "- Return ONLY valid JSON matching this exact shape:",
@@ -117,8 +128,12 @@ export async function translateFullArticleToBurmese(input: {
     },
   });
 
-  const parsed = parseJsonResponse(response.text);
-  return translationSchema.parse(parsed);
+  const parsed = translationSchema.parse(parseJsonResponse(response.text));
+  return {
+    title_mm: sanitizeBurmeseText(parsed.title_mm),
+    summary_mm: sanitizeBurmeseText(parsed.summary_mm),
+    bullets_mm: sanitizeStringArray(parsed.bullets_mm),
+  };
 }
 
 const videoScriptSchema = z.object({
@@ -160,6 +175,7 @@ export async function generateBurmeseVideoScript(input: {
     "- hook_mm: A strong 3-second spoken opening hook in natural spoken Burmese to grab viewers immediately.",
     "- script_sections: 3 to 5 clear spoken talking segments (e.g., 'ဘာဖြစ်တာလဲ', 'အဓိကအချက်များ', 'ဘာကြောင့်အရေးကြီးလဲ', 'ကိုယ့်အမြင်') written in energetic, friendly spoken Burmese (not formal newspaper style).",
     "- Keep tech terms, product names, and acronyms (AI, GPU, iPhone, MacBook, OpenAI, etc.) in English inline.",
+    STRICT_BURMESE_SCRIPT_RULE,
     "- cta_mm: A natural closing call-to-action line in Burmese (asking viewers to comment/follow).",
     "- Stick strictly to facts in the article. Do NOT fabricate numbers or prices.",
     "- Return ONLY valid JSON matching this exact shape:",
@@ -180,8 +196,16 @@ export async function generateBurmeseVideoScript(input: {
     },
   });
 
-  const parsed = parseJsonResponse(response.text);
-  return videoScriptSchema.parse(parsed);
+  const parsed = videoScriptSchema.parse(parseJsonResponse(response.text));
+  return {
+    headline_mm: sanitizeBurmeseText(parsed.headline_mm),
+    hook_mm: sanitizeBurmeseText(parsed.hook_mm),
+    script_sections: parsed.script_sections.map((s) => ({
+      label: sanitizeBurmeseText(s.label),
+      content_mm: sanitizeBurmeseText(s.content_mm),
+    })),
+    cta_mm: sanitizeBurmeseText(parsed.cta_mm),
+  };
 }
 
 const designPackSchema = z.object({
@@ -223,6 +247,7 @@ export async function generateDesignPackInBurmese(input: {
     "Turn this tech news article into a complete 5-image carousel design pack + engaging Burmese social media post caption with fitting Emojis.",
     "STRICT RULES:",
     "- Write natural, engaging, modern Burmese (tech-page tone, friendly & informative). Keep tech terms, product names, chip names, and acronyms (AI, LLM, GPU, iPhone, MacBook, OpenAI, Nvidia, etc.) in English inline.",
+    STRICT_BURMESE_SCRIPT_RULE,
     "- caption_mm: The COMPLETE, detailed Burmese social media post (4 to 6 paragraphs / bullet highlights separated by \\n\\n) with fitting Emojis (🚀, 🔥, ⚡, 💡, 📱, 🤖, 👇, etc.) so readers get the full story in the caption, ending with an engaging comment question.",
     "- hashtags: 4 to 7 relevant hashtags (e.g., '#TechNews', '#AI', '#MyanmarTech').",
     "- slides: EXACTLY 5 slides (slide_number 1 to 5). IMPORTANT: Slide text must be SHORT, PUNCHY, COMPLETE Burmese sentences (ending cleanly with ။ or ? — NEVER long paragraphs that get cut off). Put the full deep details in caption_mm, and put crisp visual highlights on the 5 slides:",
@@ -251,8 +276,18 @@ export async function generateDesignPackInBurmese(input: {
     },
   });
 
-  const parsed = parseJsonResponse(response.text);
-  return designPackSchema.parse(parsed);
+  const parsed = designPackSchema.parse(parseJsonResponse(response.text));
+  return {
+    caption_mm: sanitizeBurmeseText(parsed.caption_mm),
+    hashtags: parsed.hashtags,
+    slides: parsed.slides.map((s) => ({
+      ...s,
+      badge: sanitizeBurmeseText(s.badge),
+      headline_mm: sanitizeBurmeseText(s.headline_mm),
+      body_mm: sanitizeBurmeseText(s.body_mm),
+      bullets_mm: s.bullets_mm ? sanitizeStringArray(s.bullets_mm) : undefined,
+    })),
+  };
 }
 
 const techTermsSchema = z.object({
@@ -298,6 +333,9 @@ export async function explainTechTermsInBurmese(input: {
     },
   });
 
-  const parsed = parseJsonResponse(response.text);
-  return techTermsSchema.parse(parsed).terms;
+  const parsed = techTermsSchema.parse(parseJsonResponse(response.text));
+  return parsed.terms.map((t) => ({
+    term: t.term,
+    explanation_mm: sanitizeBurmeseText(t.explanation_mm),
+  }));
 }
