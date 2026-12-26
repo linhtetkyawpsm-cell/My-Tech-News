@@ -7,46 +7,31 @@ import {
   Download,
   ImageIcon,
   Images,
+  LayoutGrid,
   Palette,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getLayoutImageDims,
+  renderDynamicSlide,
+  resolveSlideLayout,
+  THEME_LIST,
+  THEME_PRESETS,
+  type DesignSlideData,
+} from "@/lib/design-renderer";
 import { httpUrl } from "@/lib/format";
+import type { DesignThemeId, SlideLayoutId } from "@/lib/gemini";
 import type { NewsArticle } from "@/lib/types";
 import { CreativeAiLoader } from "./LoadingVisuals";
 
-interface DesignSlide {
-  slide_number: number;
-  badge: string;
-  emoji: string;
-  headline_mm: string;
-  body_mm: string;
-  bullets_mm?: string[];
-  visual_prompt?: string;
-}
-
 interface DesignPack {
+  design_theme?: DesignThemeId;
   caption_mm: string;
   hashtags: string[];
-  slides: DesignSlide[];
+  slides: DesignSlideData[];
 }
-
-const FRAME_PATHS = [
-  "/design/frame-01.png",
-  "/design/frame-02.png",
-  "/design/frame-03.png",
-  "/design/frame-04.png",
-  "/design/frame-05.png",
-] as const;
-
-const SLIDE_IMAGE_DIMS: Record<number, { w: number; h: number }> = {
-  1: { w: 960, h: 640 },
-  2: { w: 960, h: 400 },
-  3: { w: 512, h: 512 },
-  4: { w: 960, h: 480 },
-  5: { w: 640, h: 480 },
-};
 
 const DEFAULT_SEEDS: Record<number, number> = {
   1: 101,
@@ -56,19 +41,46 @@ const DEFAULT_SEEDS: Record<number, number> = {
   5: 505,
 };
 
+const LAYOUT_CYCLE_BY_SLIDE: Record<number, SlideLayoutId[]> = {
+  1: ["hero_poster", "split_editorial"],
+  2: ["magazine_top_photo", "full_bleed_glass", "asymmetric_split", "spotlight_quote"],
+  3: ["bento_checklist", "magazine_top_photo", "full_bleed_glass"],
+  4: ["spotlight_quote", "asymmetric_split", "full_bleed_glass", "magazine_top_photo"],
+  5: ["cta_outro", "full_bleed_glass"],
+};
+
+const LAYOUT_LABELS: Record<SlideLayoutId, string> = {
+  hero_poster: "Hero Poster",
+  split_editorial: "Split Cover",
+  magazine_top_photo: "Magazine Photo",
+  full_bleed_glass: "Glass Card",
+  asymmetric_split: "Asymmetric",
+  bento_checklist: "Bento Cards",
+  spotlight_quote: "Spotlight",
+  cta_outro: "CTA Outro",
+};
+
 function getFallbackCover(article: NewsArticle): string {
   if (article.source === "Hacker News") return "/covers/hacker-news.jpg";
   if (article.category === "ai" || article.category === "general") return "/covers/ai-tech.jpg";
   return "/covers/devices.jpg";
 }
 
-function buildAiVisualUrl(slide: DesignSlide, articleTitle: string, seed: number): string {
-  const dims = SLIDE_IMAGE_DIMS[slide.slide_number] ?? { w: 800, h: 512 };
+function buildAiVisualUrl(
+  slide: DesignSlideData,
+  articleTitle: string,
+  themeId: DesignThemeId,
+  layout: SlideLayoutId,
+  seed: number
+): string {
+  const dims = getLayoutImageDims(layout);
   const prompt =
     slide.visual_prompt && slide.visual_prompt.trim().length >= 6
       ? slide.visual_prompt.trim()
-      : `${articleTitle}, ${slide.badge} concept, futuristic dark obsidian studio 3D tech editorial scene`;
-  return `/api/design-image?prompt=${encodeURIComponent(prompt)}&w=${dims.w}&h=${dims.h}&seed=${seed}`;
+      : `${articleTitle}, ${slide.badge} concept, modern editorial photography`;
+  return `/api/design-image?prompt=${encodeURIComponent(prompt)}&theme=${encodeURIComponent(
+    themeId
+  )}&w=${dims.w}&h=${dims.h}&seed=${seed}`;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -81,387 +93,6 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function drawCoverImage(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  x: number,
-  y: number,
-  w: number,
-  h: number
-) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-  const scale = Math.max(w / img.width, h / img.height);
-  const dw = img.width * scale;
-  const dh = img.height * scale;
-  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
-  ctx.restore();
-}
-
-function wrapAllLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const lines: string[] = [];
-  const paragraphs = text.split(/\n+/);
-
-  for (const para of paragraphs) {
-    const words = para.split(" ");
-    let current = "";
-
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (ctx.measureText(candidate).width <= maxWidth) {
-        current = candidate;
-      } else if (ctx.measureText(word).width > maxWidth) {
-        if (current) {
-          lines.push(current);
-          current = "";
-        }
-        const chars = Array.from(word);
-        for (const ch of chars) {
-          const next = current + ch;
-          if (ctx.measureText(next).width > maxWidth && current) {
-            lines.push(current);
-            current = ch;
-          } else {
-            current = next;
-          }
-        }
-      } else {
-        if (current) lines.push(current);
-        current = word;
-      }
-    }
-    if (current) lines.push(current);
-  }
-
-  return lines;
-}
-
-function drawKicker(
-  ctx: CanvasRenderingContext2D,
-  badge: string,
-  x: number,
-  y: number,
-  fontFamily: string,
-  centered = false
-) {
-  const label = `///  ${badge.toUpperCase()}`;
-  ctx.fillStyle = "#bef264";
-  ctx.font = `700 22px ${fontFamily}`;
-  ctx.textAlign = centered ? "center" : "left";
-  ctx.fillText(label, x, y);
-  ctx.textAlign = "left";
-}
-
-// Auto-fit headline: shrinks font size smoothly until ALL lines fit completely (ZERO "..." truncation)
-function drawAutoFitTwoToneHeadline(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  startY: number,
-  maxWidth: number,
-  maxHeight: number,
-  preferredSize: number,
-  minSize: number,
-  fontFamily: string,
-  centered = false
-): number {
-  let fontSize = preferredSize;
-  let lineHeight = Math.round(fontSize * 1.32);
-  let lines: string[] = [];
-
-  while (fontSize >= minSize) {
-    ctx.font = `700 ${fontSize}px ${fontFamily}`;
-    lineHeight = Math.round(fontSize * 1.32);
-    lines = wrapAllLines(ctx, text, maxWidth);
-    if (lines.length * lineHeight <= maxHeight) break;
-    fontSize -= 3;
-  }
-
-  ctx.font = `700 ${fontSize}px ${fontFamily}`;
-  ctx.textAlign = centered ? "center" : "left";
-
-  let y = startY;
-  lines.forEach((line, idx) => {
-    const isAccent = lines.length >= 2 && idx === lines.length - 1;
-    ctx.fillStyle = isAccent ? "#bef264" : "#ffffff";
-    ctx.fillText(line, x, y);
-    y += lineHeight;
-  });
-
-  ctx.textAlign = "left";
-  return y;
-}
-
-// Auto-fit body text: shrinks font size smoothly so the ENTIRE text fits completely (ZERO "..." truncation)
-function drawAutoFitBody(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  startY: number,
-  maxWidth: number,
-  maxHeight: number,
-  preferredSize: number,
-  minSize: number,
-  fontFamily: string,
-  centered = false,
-  color = "#e4e4e7"
-): number {
-  let fontSize = preferredSize;
-  let lineHeight = Math.round(fontSize * 1.58);
-  let lines: string[] = [];
-
-  while (fontSize >= minSize) {
-    ctx.font = `400 ${fontSize}px ${fontFamily}`;
-    lineHeight = Math.round(fontSize * 1.58);
-    lines = wrapAllLines(ctx, text, maxWidth);
-    if (lines.length * lineHeight <= maxHeight) break;
-    fontSize -= 2;
-  }
-
-  ctx.fillStyle = color;
-  ctx.font = `400 ${fontSize}px ${fontFamily}`;
-  ctx.textAlign = centered ? "center" : "left";
-
-  let y = startY;
-  for (const line of lines) {
-    ctx.fillText(line, x, y);
-    y += lineHeight;
-  }
-
-  ctx.textAlign = "left";
-  return y;
-}
-
-async function renderBrandedSlide(
-  slide: DesignSlide,
-  frameImg: HTMLImageElement | null,
-  slideVisual: HTMLImageElement | null
-): Promise<string> {
-  const W = 1080;
-  const H = 1350;
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas unavailable");
-
-  const fontFamily = '"Plus Jakarta Sans", "CustomMyanmar", system-ui, -apple-system, sans-serif';
-
-  // Solid dark base behind frame transparent cutout windows
-  ctx.fillStyle = "#090a09";
-  ctx.fillRect(0, 0, W, H);
-
-  // STEP 1: Draw each slide's unique content-matched visual edge-to-edge behind its cutout window
-  if (slideVisual) {
-    if (slide.slide_number === 1) {
-      // Feathered horizontal hero window (x: 0..1080, y: 140..800)
-      drawCoverImage(ctx, slideVisual, 0, 135, W, 675);
-    } else if (slide.slide_number === 2) {
-      // Center wide rounded window (x: 64..1016, y: 518..892)
-      drawCoverImage(ctx, slideVisual, 60, 514, W - 120, 382);
-    } else if (slide.slide_number === 3) {
-      // Top-right square rounded window (x: 660..1016, y: 200..556)
-      drawCoverImage(ctx, slideVisual, 656, 196, 364, 364);
-    } else if (slide.slide_number === 4) {
-      // Top wide rounded window (x: 64..1016, y: 188..628)
-      drawCoverImage(ctx, slideVisual, 60, 184, W - 120, 448);
-    } else if (slide.slide_number === 5) {
-      // Center orbital rounded window (x: 252..828, y: 198..630)
-      drawCoverImage(ctx, slideVisual, 248, 194, 584, 440);
-    }
-  }
-
-  // STEP 2: Overlay the user's exact transparent PNG frame (Tech News Logo + border + progress + footer)
-  if (frameImg) {
-    ctx.drawImage(frameImg, 0, 0, W, H);
-  }
-
-  // STEP 3: Draw Z06-Walone Burmese + Plus Jakarta Sans English with auto-fit (ZERO "..." cutoffs)
-  if (slide.slide_number === 1) {
-    drawKicker(ctx, slide.badge, 72, 805, fontFamily);
-    const nextY = drawAutoFitTwoToneHeadline(
-      ctx,
-      slide.headline_mm,
-      72,
-      882,
-      W - 144,
-      195,
-      62,
-      40,
-      fontFamily
-    );
-    drawAutoFitBody(
-      ctx,
-      slide.body_mm,
-      72,
-      nextY + 22,
-      W - 144,
-      1170 - (nextY + 22),
-      33,
-      23,
-      fontFamily,
-      false,
-      "#e4e4e7"
-    );
-  } else if (slide.slide_number === 2) {
-    drawKicker(ctx, slide.badge, 72, 228, fontFamily);
-    drawAutoFitTwoToneHeadline(
-      ctx,
-      slide.headline_mm,
-      72,
-      302,
-      W - 144,
-      195,
-      54,
-      36,
-      fontFamily
-    );
-    drawAutoFitBody(
-      ctx,
-      slide.body_mm,
-      72,
-      952,
-      W - 144,
-      220,
-      31,
-      21,
-      fontFamily,
-      false,
-      "#e4e4e7"
-    );
-  } else if (slide.slide_number === 3) {
-    drawKicker(ctx, slide.badge, 72, 235, fontFamily);
-    drawAutoFitTwoToneHeadline(
-      ctx,
-      slide.headline_mm,
-      72,
-      308,
-      560,
-      230,
-      50,
-      34,
-      fontFamily
-    );
-
-    const bullets =
-      Array.isArray(slide.bullets_mm) && slide.bullets_mm.length > 0
-        ? slide.bullets_mm.slice(0, 3)
-        : [slide.body_mm];
-
-    const rowYs = [650, 850, 1050];
-    bullets.forEach((rawBullet, idx) => {
-      const baseY = rowYs[idx];
-      const colonIdx = rawBullet.indexOf(":");
-      const itemTitle =
-        colonIdx > 0 && colonIdx < 48 ? rawBullet.slice(0, colonIdx).trim() : rawBullet;
-      const itemDesc =
-        colonIdx > 0 && colonIdx < 48 ? rawBullet.slice(colonIdx + 1).trim() : "";
-
-      if (itemDesc) {
-        // Bold title + auto-fit full description below
-        let titleSize = 31;
-        ctx.font = `700 ${titleSize}px ${fontFamily}`;
-        while (titleSize > 23 && ctx.measureText(itemTitle).width > W - 275) {
-          titleSize -= 2;
-          ctx.font = `700 ${titleSize}px ${fontFamily}`;
-        }
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(itemTitle, 210, baseY);
-
-        drawAutoFitBody(
-          ctx,
-          itemDesc,
-          210,
-          baseY + 42,
-          W - 275,
-          108,
-          25,
-          19,
-          fontFamily,
-          false,
-          "#a1a1aa"
-        );
-      } else {
-        drawAutoFitBody(
-          ctx,
-          itemTitle,
-          210,
-          baseY,
-          W - 275,
-          145,
-          28,
-          20,
-          fontFamily,
-          false,
-          "#f4f4f5"
-        );
-      }
-    });
-  } else if (slide.slide_number === 4) {
-    drawKicker(ctx, slide.badge, 72, 686, fontFamily);
-    drawAutoFitTwoToneHeadline(
-      ctx,
-      slide.headline_mm,
-      72,
-      756,
-      W - 144,
-      175,
-      50,
-      34,
-      fontFamily
-    );
-    // Align body text cleanly beside the frame's vertical lime bar (x: 112)
-    drawAutoFitBody(
-      ctx,
-      slide.body_mm,
-      112,
-      978,
-      W - 180,
-      195,
-      30,
-      20,
-      fontFamily,
-      false,
-      "#e4e4e7"
-    );
-  } else if (slide.slide_number === 5) {
-    drawKicker(ctx, slide.badge, W / 2, 720, fontFamily, true);
-    const nextY = drawAutoFitTwoToneHeadline(
-      ctx,
-      slide.headline_mm,
-      W / 2,
-      794,
-      W - 160,
-      175,
-      54,
-      36,
-      fontFamily,
-      true
-    );
-    drawAutoFitBody(
-      ctx,
-      slide.body_mm,
-      W / 2,
-      nextY + 22,
-      W - 180,
-      1175 - (nextY + 22),
-      31,
-      21,
-      fontFamily,
-      true,
-      "#d4d4d8"
-    );
-  }
-
-  return canvas.toDataURL("image/png");
-}
-
 export default function DesignStudioCard({
   article,
   onRequirePin,
@@ -471,6 +102,8 @@ export default function DesignStudioCard({
 }) {
   const [open, setOpen] = useState(false);
   const [pack, setPack] = useState<DesignPack | null>(null);
+  const [activeTheme, setActiveTheme] = useState<DesignThemeId>("midnight-signal");
+  const [layoutOverrides, setLayoutOverrides] = useState<Record<number, SlideLayoutId>>({});
   const [slideUrls, setSlideUrls] = useState<Record<number, string>>({});
   const [slideSeeds, setSlideSeeds] = useState<Record<number, number>>(DEFAULT_SEEDS);
   const [refreshingSlides, setRefreshingSlides] = useState<Record<number, boolean>>({});
@@ -481,9 +114,10 @@ export default function DesignStudioCard({
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [downloadingIndex, setDownloadingIndex] = useState<number | "all" | null>(null);
 
-  const framesRef = useRef<(HTMLImageElement | null)[]>([]);
+  const logoImgRef = useRef<HTMLImageElement | null>(null);
   const fallbackImgRef = useRef<HTMLImageElement | null>(null);
   const originalHeroImgRef = useRef<HTMLImageElement | null>(null);
+  const slideVisualsRef = useRef<Record<number, HTMLImageElement | null>>({});
   const seedsRef = useRef<Record<number, number>>(DEFAULT_SEEDS);
   const hasOriginalPhoto = Boolean(httpUrl(article.image_url));
 
@@ -496,8 +130,8 @@ export default function DesignStudioCard({
       ]);
     }
 
-    if (framesRef.current.length !== FRAME_PATHS.length) {
-      framesRef.current = await Promise.all(FRAME_PATHS.map((p) => loadImage(p)));
+    if (!logoImgRef.current) {
+      logoImgRef.current = await loadImage("/icon-192.png");
     }
     if (!fallbackImgRef.current) {
       fallbackImgRef.current = await loadImage(getFallbackCover(article));
@@ -510,29 +144,54 @@ export default function DesignStudioCard({
     }
   }, [article]);
 
+  const getEffectiveSlide = useCallback(
+    (slide: DesignSlideData): DesignSlideData => {
+      const override = layoutOverrides[slide.slide_number];
+      return override ? { ...slide, layout_style: override } : slide;
+    },
+    [layoutOverrides]
+  );
+
   const renderSingleSlide = useCallback(
-    async (slide: DesignSlide, seed: number, forceOriginalHero = false): Promise<string> => {
+    async (
+      slide: DesignSlideData,
+      themeId: DesignThemeId,
+      seed: number,
+      options?: { forceOriginalHero?: boolean; reuseCachedVisual?: boolean }
+    ): Promise<string> => {
       await ensureBaseAssets();
-      const frameImg = framesRef.current[slide.slide_number - 1] ?? null;
+      const layout = resolveSlideLayout(slide);
       const fallback = originalHeroImgRef.current ?? fallbackImgRef.current;
 
       let slideVisual: HTMLImageElement | null = null;
-      if (slide.slide_number === 1 && forceOriginalHero && originalHeroImgRef.current) {
+      if (slide.slide_number === 1 && options?.forceOriginalHero && originalHeroImgRef.current) {
         slideVisual = originalHeroImgRef.current;
+      } else if (options?.reuseCachedVisual && slideVisualsRef.current[slide.slide_number]) {
+        slideVisual = slideVisualsRef.current[slide.slide_number];
       } else {
-        const aiUrl = buildAiVisualUrl(slide, article.title, seed);
-        slideVisual = (await loadImage(aiUrl)) ?? fallback;
+        const aiUrl = buildAiVisualUrl(slide, article.title, themeId, layout, seed);
+        const fetched = await loadImage(aiUrl);
+        if (fetched) {
+          slideVisualsRef.current[slide.slide_number] = fetched;
+        }
+        slideVisual = fetched ?? fallback;
       }
 
-      return renderBrandedSlide(slide, frameImg, slideVisual);
+      return renderDynamicSlide(slide, themeId, slideVisual, logoImgRef.current);
     },
     [article.title, ensureBaseAssets]
   );
 
-  // Render all 5 slides in parallel (progressively updating each slide as soon as its AI visual arrives)
+  // Initial parallel render when a new pack arrives
   useEffect(() => {
     if (!pack) return;
     let active = true;
+    const themeForPack: DesignThemeId =
+      pack.design_theme && THEME_PRESETS[pack.design_theme]
+        ? pack.design_theme
+        : "midnight-signal";
+
+    slideVisualsRef.current = {};
 
     async function renderAll() {
       setRenderingSlides(true);
@@ -541,7 +200,7 @@ export default function DesignStudioCard({
         await Promise.all(
           pack!.slides.map(async (slide) => {
             const seed = seedsRef.current[slide.slide_number] ?? slide.slide_number * 101;
-            const dataUrl = await renderSingleSlide(slide, seed, false);
+            const dataUrl = await renderSingleSlide(slide, themeForPack, seed);
             if (active) {
               setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
             }
@@ -558,9 +217,64 @@ export default function DesignStudioCard({
     };
   }, [ensureBaseAssets, pack, renderSingleSlide]);
 
-  async function handleRefreshSlideImage(slide: DesignSlide) {
-    if (refreshingSlides[slide.slide_number]) return;
-    const nextSeed = (slideSeeds[slide.slide_number] ?? 100) + 17 + Math.floor(Math.random() * 89);
+  // Switch theme instantly across all 5 slides using cached visuals
+  async function handleSelectTheme(nextTheme: DesignThemeId) {
+    if (!pack || nextTheme === activeTheme || renderingSlides) return;
+    setActiveTheme(nextTheme);
+    setRenderingSlides(true);
+    try {
+      await ensureBaseAssets();
+      const updated: Record<number, string> = {};
+      await Promise.all(
+        pack.slides.map(async (rawSlide) => {
+          const slide = getEffectiveSlide(rawSlide);
+          const seed = slideSeeds[slide.slide_number] ?? slide.slide_number * 101;
+          updated[slide.slide_number] = await renderSingleSlide(slide, nextTheme, seed, {
+            forceOriginalHero: slide.slide_number === 1 && useOriginalHeroOnSlide1,
+            reuseCachedVisual: true,
+          });
+        })
+      );
+      setSlideUrls(updated);
+    } finally {
+      setRenderingSlides(false);
+    }
+  }
+
+  // Cycle layout style for an individual slide (instant re-compose!)
+  async function handleCycleLayout(rawSlide: DesignSlideData) {
+    if (refreshingSlides[rawSlide.slide_number]) return;
+    const currentSlide = getEffectiveSlide(rawSlide);
+    const currentLayout = resolveSlideLayout(currentSlide);
+    const pool = LAYOUT_CYCLE_BY_SLIDE[rawSlide.slide_number] ?? [
+      "magazine_top_photo",
+      "full_bleed_glass",
+      "asymmetric_split",
+      "spotlight_quote",
+    ];
+    const nextLayout = pool[(pool.indexOf(currentLayout) + 1) % pool.length];
+    const updatedSlide: DesignSlideData = { ...rawSlide, layout_style: nextLayout };
+
+    setLayoutOverrides((prev) => ({ ...prev, [rawSlide.slide_number]: nextLayout }));
+    setRefreshingSlides((prev) => ({ ...prev, [rawSlide.slide_number]: true }));
+    try {
+      const seed = slideSeeds[rawSlide.slide_number] ?? rawSlide.slide_number * 101;
+      const dataUrl = await renderSingleSlide(updatedSlide, activeTheme, seed, {
+        forceOriginalHero: rawSlide.slide_number === 1 && useOriginalHeroOnSlide1,
+        reuseCachedVisual: true,
+      });
+      setSlideUrls((prev) => ({ ...prev, [rawSlide.slide_number]: dataUrl }));
+    } finally {
+      setRefreshingSlides((prev) => ({ ...prev, [rawSlide.slide_number]: false }));
+    }
+  }
+
+  // Regenerate ONLY the AI visual for a single slide
+  async function handleRefreshSlideImage(rawSlide: DesignSlideData) {
+    if (refreshingSlides[rawSlide.slide_number]) return;
+    const slide = getEffectiveSlide(rawSlide);
+    const nextSeed =
+      (slideSeeds[slide.slide_number] ?? 100) + 17 + Math.floor(Math.random() * 89);
     const nextSeeds = { ...slideSeeds, [slide.slide_number]: nextSeed };
     setSlideSeeds(nextSeeds);
     seedsRef.current = nextSeeds;
@@ -571,7 +285,10 @@ export default function DesignStudioCard({
 
     setRefreshingSlides((prev) => ({ ...prev, [slide.slide_number]: true }));
     try {
-      const dataUrl = await renderSingleSlide(slide, nextSeed, false);
+      const dataUrl = await renderSingleSlide(slide, activeTheme, nextSeed, {
+        forceOriginalHero: false,
+        reuseCachedVisual: false,
+      });
       setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
     } finally {
       setRefreshingSlides((prev) => ({ ...prev, [slide.slide_number]: false }));
@@ -580,17 +297,22 @@ export default function DesignStudioCard({
 
   async function handleToggleSlide1Source() {
     if (!pack || !hasOriginalPhoto) return;
-    const slide1 = pack.slides.find((s) => s.slide_number === 1);
-    if (!slide1 || refreshingSlides[1]) return;
+    const rawSlide1 = pack.slides.find((s) => s.slide_number === 1);
+    if (!rawSlide1 || refreshingSlides[1]) return;
 
+    const slide1 = getEffectiveSlide(rawSlide1);
     const nextUseOriginal = !useOriginalHeroOnSlide1;
     setUseOriginalHeroOnSlide1(nextUseOriginal);
     setRefreshingSlides((prev) => ({ ...prev, 1: true }));
     try {
       const dataUrl = await renderSingleSlide(
         slide1,
+        activeTheme,
         slideSeeds[1] ?? DEFAULT_SEEDS[1],
-        nextUseOriginal
+        {
+          forceOriginalHero: nextUseOriginal,
+          reuseCachedVisual: !nextUseOriginal && Boolean(slideVisualsRef.current[1]),
+        }
       );
       setSlideUrls((prev) => ({ ...prev, 1: dataUrl }));
     } finally {
@@ -637,6 +359,12 @@ export default function DesignStudioCard({
         throw new Error(payload.error || "Failed to generate design pack.");
       }
 
+      const nextTheme: DesignThemeId =
+        payload.pack.design_theme && THEME_PRESETS[payload.pack.design_theme]
+          ? payload.pack.design_theme
+          : "midnight-signal";
+      setActiveTheme(nextTheme);
+      setLayoutOverrides({});
       setPack(payload.pack);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to generate design pack.");
@@ -695,7 +423,7 @@ export default function DesignStudioCard({
     setDownloadingIndex(slideNumber);
     triggerDownload(
       dataUrl,
-      `tech-news-${article.id.slice(0, 6)}-slide-0${slideNumber}.png`
+      `tech-news-${article.id.slice(0, 6)}-${activeTheme}-slide-0${slideNumber}.png`
     );
     setTimeout(() => setDownloadingIndex(null), 250);
   }
@@ -709,7 +437,7 @@ export default function DesignStudioCard({
         if (!dataUrl) continue;
         triggerDownload(
           dataUrl,
-          `tech-news-${article.id.slice(0, 6)}-slide-0${slide.slide_number}.png`
+          `tech-news-${article.id.slice(0, 6)}-${activeTheme}-slide-0${slide.slide_number}.png`
         );
         await new Promise((r) => setTimeout(r, 220));
       }
@@ -735,7 +463,7 @@ export default function DesignStudioCard({
           <span>
             Design ထုတ်မယ် (5 Images + Emoji Content)
             <span className="ml-2 hidden rounded-full bg-lime-300/15 px-2 py-0.5 text-[10px] font-bold text-lime-300 sm:inline">
-              AI Visuals + Logo
+              Adaptive Editorial AI
             </span>
           </span>
         </span>
@@ -750,11 +478,14 @@ export default function DesignStudioCard({
         <div className="border-t border-zinc-800/90 px-4 py-5 sm:px-5">
           {loading ? (
             <CreativeAiLoader
-              title="5-Slide Carousel Design နဲ့ Emoji Content ဖန်တီးနေပါသည်..."
-              subtitle="Content-Matched AI Visuals + Logo Frames + Z06-Walone Font (1080×1350 HD)"
+              title="Content နဲ့ လိုက်ဖက်မယ့် Editorial Design Style ဖန်တီးနေပါသည်..."
+              subtitle="Auto Theme Selection + Dynamic Magazine Layouts + AI Visuals (1080×1350 HD)"
             />
           ) : error ? (
-            <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200"
+            >
               <p>{error}</p>
               <button
                 type="button"
@@ -765,12 +496,12 @@ export default function DesignStudioCard({
               </button>
             </div>
           ) : pack ? (
-            <div className="space-y-6">
-              {/* Action bar */}
+            <div className="space-y-5">
+              {/* Top Action Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-lime-300">
                   <Images aria-hidden="true" size={15} />
-                  <span>5 Content-Matched AI Slides + Logo (1080×1350 HD)</span>
+                  <span>Dynamic Frameless Carousel (1080×1350 HD)</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {hasOriginalPhoto && (
@@ -808,16 +539,58 @@ export default function DesignStudioCard({
                 </div>
               </div>
 
-              {/* Horizontal Snap Carousel of all 5 Rendered 1080x1350 Branded Slides */}
+              {/* Dynamic Content-Matched Theme Switcher */}
+              <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/60 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                  <span className="font-semibold text-zinc-300">
+                    Design Style (AI က Content အလိုက် အလိုအလျောက်ရွေးပေးထားသည် — ပြောင်းကြည့်နိုင်သည်)
+                  </span>
+                </div>
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
+                  {THEME_LIST.map((preset) => {
+                    const selected = preset.id === activeTheme;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        disabled={renderingSlides}
+                        onClick={() => void handleSelectTheme(preset.id)}
+                        className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                          selected
+                            ? "border-lime-300 bg-lime-300/15 text-lime-200"
+                            : "border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:border-zinc-600"
+                        }`}
+                      >
+                        <span
+                          className="size-3.5 rounded-full border border-white/25"
+                          style={{
+                            background: `linear-gradient(135deg, ${preset.bg} 50%, ${preset.accent} 50%)`,
+                          }}
+                        />
+                        <span>{preset.label}</span>
+                        {pack.design_theme === preset.id && (
+                          <span className="rounded bg-white/10 px-1 py-0.5 text-[9px] font-bold uppercase text-lime-300">
+                            AI Pick
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Horizontal Snap Carousel of all 5 Rendered 1080x1350 Dynamic Slides */}
               <div className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-2">
-                {pack.slides.map((slide) => {
+                {pack.slides.map((rawSlide) => {
+                  const slide = getEffectiveSlide(rawSlide);
+                  const layout = resolveSlideLayout(slide);
                   const dataUrl = slideUrls[slide.slide_number];
                   const isRefreshing = Boolean(refreshingSlides[slide.slide_number]);
 
                   return (
                     <div
                       key={slide.slide_number}
-                      className="flex w-[270px] shrink-0 snap-start flex-col sm:w-[295px]"
+                      className="flex w-[275px] shrink-0 snap-start flex-col sm:w-[300px]"
                     >
                       <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-xl">
                         {dataUrl ? (
@@ -831,10 +604,14 @@ export default function DesignStudioCard({
                           />
                         ) : (
                           <div className="shimmer-surface flex size-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-zinc-300">
-                            <Sparkles aria-hidden="true" size={18} className="animate-pulse text-lime-300" />
+                            <Sparkles
+                              aria-hidden="true"
+                              size={18}
+                              className="animate-pulse text-lime-300"
+                            />
                             <span>
                               {renderingSlides
-                                ? `AI ပုံ ဖန်တီးနေသည် (0${slide.slide_number}/05)...`
+                                ? `Editorial Slide 0${slide.slide_number}/05 ဖန်တီးနေသည်...`
                                 : "Preparing..."}
                             </span>
                           </div>
@@ -842,34 +619,45 @@ export default function DesignStudioCard({
                         {isRefreshing && (
                           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-zinc-950/60 text-xs font-semibold text-lime-300 backdrop-blur-[2px]">
                             <RefreshCw aria-hidden="true" size={16} className="animate-spin" />
-                            <span>ပုံအသစ်ပြောင်းနေသည်...</span>
+                            <span>Design ပြောင်းနေသည်...</span>
                           </div>
                         )}
                       </div>
 
+                      {/* Per-slide Controls: Download + Layout Switch + New Image */}
                       <div className="mt-2 flex items-center gap-1.5">
                         <button
                           type="button"
                           disabled={!dataUrl || isRefreshing || downloadingIndex !== null}
                           onClick={() => handleDownloadSlide(slide.slide_number)}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
                         >
                           <Download aria-hidden="true" size={13} />
-                          Download 0{slide.slide_number}
+                          0{slide.slide_number}
                         </button>
                         <button
                           type="button"
                           disabled={!dataUrl || isRefreshing || renderingSlides}
-                          onClick={() => void handleRefreshSlideImage(slide)}
-                          title={`Generate a new AI visual for Slide 0${slide.slide_number}`}
-                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
+                          onClick={() => void handleCycleLayout(rawSlide)}
+                          title={`Switch layout (current: ${LAYOUT_LABELS[layout]})`}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
+                        >
+                          <LayoutGrid aria-hidden="true" size={12} />
+                          <span>{LAYOUT_LABELS[layout]}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!dataUrl || isRefreshing || renderingSlides}
+                          onClick={() => void handleRefreshSlideImage(rawSlide)}
+                          title={`Generate new AI visual for Slide 0${slide.slide_number}`}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
                         >
                           <RefreshCw
                             aria-hidden="true"
-                            size={13}
+                            size={12}
                             className={isRefreshing ? "animate-spin" : ""}
                           />
-                          <span>New Image</span>
+                          <span>New</span>
                         </button>
                       </div>
                     </div>

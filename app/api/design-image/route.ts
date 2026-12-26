@@ -3,6 +3,21 @@ import { hasPinSession } from "@/lib/auth";
 
 export const maxDuration = 30;
 
+const THEME_ART_DIRECTION: Record<string, string> = {
+  "editorial-cream":
+    "warm natural studio daylight, clean minimalist Kinfolk and Wired magazine editorial photography, soft neutral tones, crisp focus",
+  "midnight-signal":
+    "deep dark obsidian studio lighting, subtle electric lime green rim light, ultra sleek 3D editorial tech photography",
+  "breaking-crimson":
+    "dramatic high-contrast dark newsroom cinematography, bold signal crimson and warm amber rim light, moody photorealistic editorial art",
+  "cobalt-glass":
+    "sleek Apple-style dark midnight blue studio lighting, crisp electric cyan glass reflections, minimalist industrial product photography",
+  "violet-future":
+    "futuristic deep indigo studio atmosphere, luminous violet and soft magenta holographic lighting, ultra clean 3D editorial art",
+  "emerald-growth":
+    "refined dark pine and brushed metal studio lighting, subtle mint emerald accent glow, modern business magazine photography",
+};
+
 export async function GET(request: Request) {
   if (!(await hasPinSession())) {
     return NextResponse.json({ error: "PIN unlock required." }, { status: 401 });
@@ -10,6 +25,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const rawPrompt = searchParams.get("prompt")?.trim();
+  const theme = searchParams.get("theme")?.trim() || "midnight-signal";
   const w = Math.min(1080, Math.max(384, Number(searchParams.get("w")) || 800));
   const h = Math.min(1080, Math.max(384, Number(searchParams.get("h")) || 512));
   const seed = Number(searchParams.get("seed")) || 42;
@@ -18,7 +34,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "prompt is required" }, { status: 400 });
   }
 
-  const styledPrompt = `${rawPrompt.slice(0, 260)}, dark obsidian studio background, subtle electric lime green rim lighting, ultra clean modern 3D editorial tech illustration, no text, no letters, no words, no watermark`;
+  const artStyle = THEME_ART_DIRECTION[theme] ?? THEME_ART_DIRECTION["midnight-signal"];
+  const styledPrompt = `${rawPrompt.slice(0, 260)}, ${artStyle}, no text, no letters, no words, no watermark`;
   const targetUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
     styledPrompt
   )}?width=${w}&height=${h}&seed=${seed}&nologo=true&enhance=false`;
