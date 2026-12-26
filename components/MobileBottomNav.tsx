@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Newspaper, PlaySquare, Settings } from "lucide-react";
+import { Bookmark, Lightbulb, Newspaper, PlaySquare, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -9,6 +9,7 @@ export default function MobileBottomNav() {
 
   const items = [
     { href: "/", label: "Feed", icon: Newspaper, active: pathname === "/" || pathname.startsWith("/article/") },
+    { href: "/daily", label: "Daily", icon: Lightbulb, active: pathname === "/daily" },
     { href: "/videos", label: "Videos", icon: PlaySquare, active: pathname === "/videos" },
     { href: "/saved", label: "Saved", icon: Bookmark, active: pathname === "/saved" },
     { href: "/settings", label: "Settings", icon: Settings, active: pathname === "/settings" },
@@ -20,7 +21,7 @@ export default function MobileBottomNav() {
       className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-800/80 bg-zinc-950/90 backdrop-blur-xl sm:hidden"
       style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
     >
-      <div className="mx-auto grid max-w-md grid-cols-4 gap-1 px-2 pt-2">
+      <div className="mx-auto grid max-w-md grid-cols-5 gap-0.5 px-1.5 pt-2">
         {items.map((item) => {
           const Icon = item.icon;
           return (

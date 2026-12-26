@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Newspaper, PlaySquare, Settings } from "lucide-react";
+import { Bookmark, Lightbulb, Newspaper, PlaySquare, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -30,6 +30,7 @@ export default function NavHeader() {
 
   const navItems = [
     { href: "/", label: "Feed", icon: Newspaper, active: pathname === "/" },
+    { href: "/daily", label: "Daily Tips", icon: Lightbulb, active: pathname === "/daily" },
     { href: "/videos", label: "Videos", icon: PlaySquare, active: pathname === "/videos" },
     { href: "/saved", label: "Saved", icon: Bookmark, active: pathname === "/saved" },
     { href: "/settings", label: "Settings", icon: Settings, active: pathname === "/settings" },
