@@ -11,13 +11,18 @@ export interface DesignSlideData {
   layout_style?: SlideLayoutId;
 }
 
+export interface SubjectBrandMeta {
+  name: string;
+  logoImg: HTMLImageElement | null;
+}
+
 // Locked to Midnight Signal — crisp Obsidian + Electric Lime editorial palette
 const PALETTE = {
   bg: "#090b0f",
   bgSecondary: "#10151b",
   cardBg: "#11161d",
   cardBorder: "rgba(190, 242, 100, 0.22)",
-  imageBorder: "rgba(255, 255, 255, 0.12)",
+  imageBorder: "rgba(255, 255, 255, 0.14)",
   textPrimary: "#ffffff",
   textSecondary: "#d4d4d8",
   textMuted: "#a1a1aa",
@@ -29,6 +34,17 @@ const PALETTE = {
 
 const FONT_FAMILY =
   '"Plus Jakarta Sans", "CustomMyanmar", system-ui, -apple-system, sans-serif';
+
+// Exact 8-column Swiss grid aligned to CARD_X=64, CARD_W=952 (8 * 119 = 952)
+const CANVAS_W = 1080;
+const CANVAS_H = 1350;
+const GRID_MARGIN = 64;
+const GRID_COL = 119;
+const CARD_X = GRID_MARGIN;
+const CARD_W = CANVAS_W - GRID_MARGIN * 2; // 952
+const SAFE_TOP = 152;
+const SAFE_BOTTOM = 1192;
+const BLOCK_GAP = 28;
 
 export function resolveSlideLayout(slide: DesignSlideData): SlideLayoutId {
   if (slide.layout_style) return slide.layout_style;
@@ -82,19 +98,36 @@ function drawRoundedCoverImage(
   ctx.save();
   roundedRectPath(ctx, x, y, w, h, r);
   ctx.clip();
+
+  // Fill dark base inside image box first in case of transparent PNGs
+  ctx.fillStyle = "#0d1117";
+  ctx.fillRect(x, y, w, h);
+
   const scale = Math.max(w / img.width, h / img.height);
   const dw = img.width * scale;
   const dh = img.height * scale;
   ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
   ctx.restore();
 
-  // Crisp subtle border around the image rectangle
+  // Crisp subtle border aligned to exact integer pixels
   ctx.save();
   roundedRectPath(ctx, x, y, w, h, r);
   ctx.strokeStyle = PALETTE.imageBorder;
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.restore();
+}
+
+// Syllable-safe tokenizer for Myanmar Unicode + English words.
+// NEVER splits a Myanmar consonant from its medials (ြ ွ ှ ျ), vowel signs (ာ ိ ီ ု ူ ေ),
+// tone marks (့ း), stacked subjoined consonants (္+C), or killer consonants (C+်).
+const MYANMAR_TOKEN_RE =
+  /(?:[\u1000-\u102A\u103F\u104E](?:\u1039[\u1000-\u1021])?[\u102B-\u1038\u103A-\u103E]*(?:[\u1000-\u1021]\u103A[\u1037\u1038]?)*[\u104A\u104B.,!?:;'"”’)\]]*|[^\s\u1000-\u109F]+|[\u1000-\u109F]+| )/gu;
+
+function tokenizeForWrap(paragraph: string): string[] {
+  const normalized = paragraph.replace(/[ \t]+/g, " ").trim();
+  if (!normalized) return [];
+  return normalized.match(MYANMAR_TOKEN_RE) ?? [normalized];
 }
 
 function wrapAllLines(
@@ -106,34 +139,29 @@ function wrapAllLines(
   const paragraphs = text.split(/\n+/);
 
   for (const para of paragraphs) {
-    const words = para.split(" ");
+    const tokens = tokenizeForWrap(para);
     let current = "";
 
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
+    for (const token of tokens) {
+      // Skip leading space at start of a new line
+      if (token === " " && !current) continue;
+
+      const candidate = current + token;
       if (ctx.measureText(candidate).width <= maxWidth) {
         current = candidate;
-      } else if (ctx.measureText(word).width > maxWidth) {
-        if (current) {
-          lines.push(current);
-          current = "";
-        }
-        const chars = Array.from(word);
-        for (const ch of chars) {
-          const next = current + ch;
-          if (ctx.measureText(next).width > maxWidth && current) {
-            lines.push(current);
-            current = ch;
-          } else {
-            current = next;
-          }
-        }
+      } else if (current) {
+        lines.push(current.trimEnd());
+        current = token === " " ? "" : token;
       } else {
-        if (current) lines.push(current);
-        current = word;
+        // Single token wider than maxWidth (e.g., very long English URL/word)
+        lines.push(token.trimEnd());
+        current = "";
       }
     }
-    if (current) lines.push(current);
+
+    if (current.trim()) {
+      lines.push(current.trimEnd());
+    }
   }
 
   return lines;
@@ -173,10 +201,12 @@ function measureFittedText(
     lines,
     fontSize,
     lineHeight,
-    totalHeight: lines.length * lineHeight,
+    totalHeight: Math.max(lineHeight, lines.length * lineHeight),
   };
 }
 
+// Use textBaseline = "alphabetic" with explicit ascent offset so iOS Safari, Android Chrome,
+// and Desktop Chrome render Myanmar diacritics at the exact same vertical coordinates.
 function drawFittedTwoToneLines(
   ctx: CanvasRenderingContext2D,
   block: FittedTextBlock,
@@ -187,9 +217,10 @@ function drawFittedTwoToneLines(
   ctx.save();
   ctx.font = `700 ${block.fontSize}px ${FONT_FAMILY}`;
   ctx.textAlign = centered ? "center" : "left";
-  ctx.textBaseline = "top";
+  ctx.textBaseline = "alphabetic";
 
-  let y = topY;
+  const baselineOffset = Math.round(block.fontSize * 0.9);
+  let y = topY + baselineOffset;
   block.lines.forEach((line, idx) => {
     const isAccent = block.lines.length >= 2 && idx === block.lines.length - 1;
     ctx.fillStyle = isAccent ? PALETTE.accent : PALETTE.textPrimary;
@@ -211,9 +242,10 @@ function drawFittedBodyLines(
   ctx.font = `400 ${block.fontSize}px ${FONT_FAMILY}`;
   ctx.fillStyle = color;
   ctx.textAlign = centered ? "center" : "left";
-  ctx.textBaseline = "top";
+  ctx.textBaseline = "alphabetic";
 
-  let y = topY;
+  const baselineOffset = Math.round(block.fontSize * 0.9);
+  let y = topY + baselineOffset;
   for (const line of block.lines) {
     ctx.fillText(line, x, y);
     y += block.lineHeight;
@@ -221,39 +253,47 @@ function drawFittedBodyLines(
   ctx.restore();
 }
 
-function drawMidnightBackground(ctx: CanvasRenderingContext2D, W: number, H: number) {
-  const grad = ctx.createLinearGradient(0, 0, W, H);
+function drawMidnightBackground(ctx: CanvasRenderingContext2D) {
+  const grad = ctx.createLinearGradient(0, 0, CANVAS_W, CANVAS_H);
   grad.addColorStop(0, PALETTE.bg);
   grad.addColorStop(1, PALETTE.bgSecondary);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-  // Subtle Swiss editorial grid
+  // Subtle Swiss editorial grid aligned precisely to CARD_X (64) and 8 columns (119px each)
   ctx.save();
   ctx.strokeStyle = PALETTE.gridColor;
   ctx.lineWidth = 1;
-  const step = 90;
-  for (let gx = step; gx < W; gx += step) {
+  for (let col = 0; col <= 8; col++) {
+    const gx = Math.round(GRID_MARGIN + col * GRID_COL) + 0.5;
     ctx.beginPath();
     ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, H);
+    ctx.lineTo(gx, CANVAS_H);
     ctx.stroke();
   }
-  for (let gy = step; gy < H; gy += step) {
+  for (let gy = SAFE_TOP; gy <= SAFE_BOTTOM; gy += 130) {
+    const yLine = Math.round(gy) + 0.5;
     ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(W, gy);
+    ctx.moveTo(0, yLine);
+    ctx.lineTo(CANVAS_W, yLine);
     ctx.stroke();
   }
   ctx.restore();
 
   // Soft top-right ambient lime glow
   ctx.save();
-  const glow = ctx.createRadialGradient(W * 0.86, H * 0.12, 20, W * 0.86, H * 0.12, 500);
+  const glow = ctx.createRadialGradient(
+    CANVAS_W * 0.86,
+    CANVAS_H * 0.12,
+    20,
+    CANVAS_W * 0.86,
+    CANVAS_H * 0.12,
+    500
+  );
   glow.addColorStop(0, "rgba(190, 242, 100, 0.10)");
   glow.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   ctx.restore();
 }
 
@@ -282,15 +322,15 @@ function drawPillBadge(
   y: number,
   solid = false,
   centered = false
-): number {
+): { bottom: number; width: number } {
   ctx.save();
   ctx.font = `700 20px ${FONT_FAMILY}`;
   const label = text.toUpperCase();
   const tw = ctx.measureText(label).width;
   const padX = 20;
   const h = 42;
-  const w = tw + padX * 2;
-  const drawX = centered ? x - w / 2 : x;
+  const w = Math.round(tw + padX * 2);
+  const drawX = centered ? Math.round(x - w / 2) : x;
 
   roundedRectPath(ctx, drawX, y, w, h, 999);
   ctx.fillStyle = solid ? PALETTE.accent : PALETTE.accentSoft;
@@ -306,7 +346,7 @@ function drawPillBadge(
   ctx.textBaseline = "middle";
   ctx.fillText(label, drawX + padX, y + h / 2 + 1);
   ctx.restore();
-  return y + h;
+  return { bottom: y + h, width: w };
 }
 
 function drawBrandHeader(
@@ -314,8 +354,7 @@ function drawBrandHeader(
   logoImg: HTMLImageElement | null,
   slideNumber: number
 ) {
-  const W = 1080;
-  const x = 64;
+  const x = GRID_MARGIN;
   const y = 48;
   const logoSize = 64;
 
@@ -355,7 +394,7 @@ function drawBrandHeader(
   ctx.font = `600 22px ${FONT_FAMILY}`;
   const wTotal = ctx.measureText(totalText).width;
 
-  const rightX = W - 64;
+  const rightX = CANVAS_W - GRID_MARGIN;
   ctx.fillStyle = "rgba(255,255,255,0.45)";
   ctx.fillText(totalText, rightX - wTotal, y + 39);
 
@@ -370,10 +409,9 @@ function drawProgressFooter(
   slideNumber: number,
   badge: string
 ) {
-  const W = 1080;
   const barY = 1230;
-  const startX = 64;
-  const totalW = W - 128;
+  const startX = GRID_MARGIN;
+  const totalW = CARD_W;
   const gap = 14;
   const segW = (totalW - gap * 4) / 5;
 
@@ -389,17 +427,17 @@ function drawProgressFooter(
   ctx.font = `600 21px ${FONT_FAMILY}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(`✦  ${badge.toUpperCase()}`, 64, 1288);
+  ctx.fillText(`✦  ${badge.toUpperCase()}`, GRID_MARGIN, 1288);
 
   if (slideNumber < 5) {
     ctx.fillStyle = PALETTE.accent;
     ctx.font = `700 23px ${FONT_FAMILY}`;
     ctx.textAlign = "right";
-    ctx.fillText("Swipe  →", W - 64, 1288);
+    ctx.fillText("Swipe  →", CANVAS_W - GRID_MARGIN, 1288);
   } else {
     const pillW = 192;
     const pillH = 52;
-    const px = W - 64 - pillW;
+    const px = CANVAS_W - GRID_MARGIN - pillW;
     const py = 1254;
     roundedRectPath(ctx, px, py, pillW, pillH, 999);
     ctx.fillStyle = PALETTE.accent;
@@ -414,7 +452,6 @@ function drawProgressFooter(
   ctx.restore();
 }
 
-// Helper to measure & draw a Content-Hugging Text Card (zero dead space!)
 function computeTextCardMetrics(
   ctx: CanvasRenderingContext2D,
   slide: DesignSlideData,
@@ -424,7 +461,7 @@ function computeTextCardMetrics(
 ) {
   const padX = 44;
   const padTop = 38;
-  const padBot = 40;
+  const padBot = 42;
   const accentBarH = 6;
   const gapAfterAccent = 20;
   const pillH = 42;
@@ -432,8 +469,9 @@ function computeTextCardMetrics(
   const gapAfterHeadline = 20;
 
   const innerW = cardW - padX * 2;
-  const fixedChrome = padTop + accentBarH + gapAfterAccent + pillH + gapAfterPill + gapAfterHeadline + padBot;
-  const availableTextH = Math.max(180, maxCardH - fixedChrome);
+  const fixedChrome =
+    padTop + accentBarH + gapAfterAccent + pillH + gapAfterPill + gapAfterHeadline + padBot;
+  const availableTextH = Math.max(190, maxCardH - fixedChrome);
 
   const headline = measureFittedText(
     ctx,
@@ -443,24 +481,24 @@ function computeTextCardMetrics(
     700,
     headlinePreferredSize,
     34,
-    1.34,
+    1.42,
     3
   );
 
-  const bodyMaxH = Math.max(80, availableTextH - headline.totalHeight);
+  const bodyMaxH = Math.max(90, availableTextH - headline.totalHeight);
   const body = measureFittedText(
     ctx,
     slide.body_mm,
     innerW,
     bodyMaxH,
     400,
-    30,
+    29,
     21,
-    1.6,
+    1.64,
     2
   );
 
-  const cardH = fixedChrome + headline.totalHeight + body.totalHeight;
+  const cardH = Math.round(fixedChrome + headline.totalHeight + body.totalHeight);
   return {
     cardH,
     padX,
@@ -475,28 +513,32 @@ function computeTextCardMetrics(
   };
 }
 
-export interface SubjectBrandMeta {
-  name: string;
-  logoImg: HTMLImageElement | null;
-}
-
 function drawSubjectBrandPill(
   ctx: CanvasRenderingContext2D,
   brand: SubjectBrandMeta,
   rightX: number,
-  y: number
+  y: number,
+  maxAllowedWidth: number
 ) {
   ctx.save();
   ctx.font = `700 19px ${FONT_FAMILY}`;
-  const label = brand.name.slice(0, 22);
-  const textW = ctx.measureText(label).width;
+  let label = brand.name.slice(0, 22);
   const iconSize = brand.logoImg ? 26 : 0;
   const iconGap = brand.logoImg ? 10 : 0;
   const padX = 16;
   const h = 42;
-  const w = padX * 2 + iconSize + iconGap + textW;
-  const drawX = rightX - w;
 
+  while (label.length > 4 && padX * 2 + iconSize + iconGap + ctx.measureText(label).width > maxAllowedWidth) {
+    label = label.slice(0, -1);
+  }
+  const textW = ctx.measureText(label).width;
+  const w = Math.round(padX * 2 + iconSize + iconGap + textW);
+  if (w > maxAllowedWidth) {
+    ctx.restore();
+    return;
+  }
+
+  const drawX = rightX - w;
   roundedRectPath(ctx, drawX, y, w, h, 999);
   ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
   ctx.fill();
@@ -505,7 +547,15 @@ function drawSubjectBrandPill(
   ctx.stroke();
 
   if (brand.logoImg) {
-    drawRoundedCoverImage(ctx, brand.logoImg, drawX + padX - 2, y + (h - iconSize) / 2, iconSize, iconSize, 7);
+    drawRoundedCoverImage(
+      ctx,
+      brand.logoImg,
+      drawX + padX - 2,
+      y + (h - iconSize) / 2,
+      iconSize,
+      iconSize,
+      7
+    );
   }
 
   ctx.fillStyle = "#f4f4f5";
@@ -535,7 +585,7 @@ function drawContentHuggingTextCard(
   ctx.restore();
 
   const pillY = cardY + metrics.padTop + metrics.accentBarH + metrics.gapAfterAccent;
-  const pillBottom = drawPillBadge(
+  const leftPill = drawPillBadge(
     ctx,
     `${slide.emoji}  ${slide.badge}`,
     cardX + metrics.padX,
@@ -543,12 +593,16 @@ function drawContentHuggingTextCard(
     solidPill
   );
 
-  // Place official subject logo + name pill cleanly on the right of the card header row (only on wide cards)
+  // Only draw official brand pill if there is generous non-overlapping room on the right
   if (subjectBrand && subjectBrand.name && cardW >= 700) {
-    drawSubjectBrandPill(ctx, subjectBrand, cardX + cardW - metrics.padX, pillY);
+    const innerW = cardW - metrics.padX * 2;
+    const remainingW = innerW - leftPill.width - 24;
+    if (remainingW >= 140) {
+      drawSubjectBrandPill(ctx, subjectBrand, cardX + cardW - metrics.padX, pillY, remainingW);
+    }
   }
 
-  const headlineY = pillBottom + metrics.gapAfterPill;
+  const headlineY = leftPill.bottom + metrics.gapAfterPill;
   drawFittedTwoToneLines(ctx, metrics.headline, cardX + metrics.padX, headlineY, false);
 
   const bodyY = headlineY + metrics.headline.totalHeight + metrics.gapAfterHeadline;
@@ -561,32 +615,25 @@ export async function renderDynamicSlide(
   logoImg: HTMLImageElement | null,
   subjectBrand?: SubjectBrandMeta | null
 ): Promise<string> {
-  const W = 1080;
-  const H = 1350;
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = CANVAS_W;
+  canvas.height = CANVAS_H;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
   const layout = resolveSlideLayout(slide);
-  const SAFE_TOP = 148;
-  const SAFE_BOTTOM = 1196;
-  const CARD_X = 64;
-  const CARD_W = W - 128; // 952px
-  const BLOCK_GAP = 26;
 
-  drawMidnightBackground(ctx, W, H);
+  drawMidnightBackground(ctx);
   drawBrandHeader(ctx, logoImg, slide.slide_number);
 
   // ---------------------------------------------------------------------------
   // 1. TOP IMAGE CARD — Clean Top Image Rectangle + Content-Hugging Text Card below
   // ---------------------------------------------------------------------------
   if (layout === "top_image_card") {
-    const headlineSize = slide.slide_number === 1 ? 56 : 48;
+    const headlineSize = slide.slide_number === 1 ? 54 : 46;
     const metrics = computeTextCardMetrics(ctx, slide, CARD_W, 560, headlineSize);
     const cardY = SAFE_BOTTOM - metrics.cardH;
-    const imgH = Math.max(360, cardY - BLOCK_GAP - SAFE_TOP);
+    const imgH = Math.max(380, cardY - BLOCK_GAP - SAFE_TOP);
 
     if (slideVisual) {
       drawRoundedCoverImage(ctx, slideVisual, CARD_X, SAFE_TOP, CARD_W, imgH, 28);
@@ -613,7 +660,7 @@ export async function renderDynamicSlide(
   // 2. TOP TEXT CARD — Content-Hugging Text Card on top + Clean Image Rectangle below
   // ---------------------------------------------------------------------------
   if (layout === "top_text_card") {
-    const headlineSize = slide.slide_number === 1 ? 56 : 48;
+    const headlineSize = slide.slide_number === 1 ? 54 : 46;
     const metrics = computeTextCardMetrics(ctx, slide, CARD_W, 540, headlineSize);
     const cardY = SAFE_TOP;
 
@@ -629,7 +676,7 @@ export async function renderDynamicSlide(
     );
 
     const imgY = cardY + metrics.cardH + BLOCK_GAP;
-    const imgH = Math.max(320, SAFE_BOTTOM - imgY);
+    const imgH = Math.max(360, SAFE_BOTTOM - imgY);
 
     if (slideVisual) {
       drawRoundedCoverImage(ctx, slideVisual, CARD_X, imgY, CARD_W, imgH, 28);
@@ -645,12 +692,12 @@ export async function renderDynamicSlide(
   // 3. SPLIT SIDE IMAGE — Content-Hugging Left Text Card + Clean Right Vertical Image
   // ---------------------------------------------------------------------------
   if (layout === "split_side_image") {
-    const leftW = 486;
+    // 4 columns left (476px) + 28px gap + remaining right (448px)
+    const leftW = 476;
     const rightX = CARD_X + leftW + BLOCK_GAP;
-    const rightW = W - 64 - rightX; // 440px
+    const rightW = CANVAS_W - GRID_MARGIN - rightX;
 
-    const metrics = computeTextCardMetrics(ctx, slide, leftW, SAFE_BOTTOM - SAFE_TOP, 46);
-    // Vertically center the content-hugging text card beside the tall visual
+    const metrics = computeTextCardMetrics(ctx, slide, leftW, SAFE_BOTTOM - SAFE_TOP, 44);
     const cardY = SAFE_TOP + Math.round((SAFE_BOTTOM - SAFE_TOP - metrics.cardH) / 2);
 
     drawContentHuggingTextCard(ctx, slide, CARD_X, cardY, leftW, metrics, false);
@@ -666,43 +713,40 @@ export async function renderDynamicSlide(
   }
 
   // ---------------------------------------------------------------------------
-  // 4. BENTO CHECKLIST — Clean Top Header + Side Square Visual + 3 Bento Cards
+  // 4. BENTO CHECKLIST — Clean Top Header + Side Square Visual + 3 Grid-Aligned Bento Cards
   // ---------------------------------------------------------------------------
   if (layout === "bento_checklist") {
-    const topH = 290;
-    const imgSize = 290;
-    const imgX = W - 64 - imgSize;
+    const topH = 280;
+    const imgSize = 280;
+    const imgX = CANVAS_W - GRID_MARGIN - imgSize;
     const leftW = imgX - CARD_X - 28;
 
-    // Clean unobstructed top-right image rectangle
     if (slideVisual) {
       drawRoundedCoverImage(ctx, slideVisual, imgX, SAFE_TOP, imgSize, topH, 26);
     } else {
       drawCardSurface(ctx, imgX, SAFE_TOP, imgSize, topH, 26);
     }
 
-    // Left headline block cleanly on Midnight canvas
-    const pillBottom = drawPillBadge(ctx, `${slide.emoji}  ${slide.badge}`, CARD_X, SAFE_TOP + 12, false);
+    const leftPill = drawPillBadge(ctx, `${slide.emoji}  ${slide.badge}`, CARD_X, SAFE_TOP + 10, false);
     const headline = measureFittedText(
       ctx,
       slide.headline_mm,
       leftW,
-      topH - 80,
+      topH - 76,
       700,
-      48,
-      34,
-      1.34,
+      46,
+      32,
+      1.42,
       3
     );
-    drawFittedTwoToneLines(ctx, headline, CARD_X, pillBottom + 24, false);
+    drawFittedTwoToneLines(ctx, headline, CARD_X, leftPill.bottom + 24, false);
 
-    // 3 Clean Bento Cards below
     const bullets =
       Array.isArray(slide.bullets_mm) && slide.bullets_mm.length > 0
         ? slide.bullets_mm.slice(0, 3)
         : [slide.body_mm];
 
-    const listTop = SAFE_TOP + topH + 34;
+    const listTop = SAFE_TOP + topH + 32;
     const cardGap = 22;
     const availableH = SAFE_BOTTOM - listTop;
     const cardH = Math.floor((availableH - cardGap * (bullets.length - 1)) / bullets.length);
@@ -740,41 +784,42 @@ export async function renderDynamicSlide(
       const textMaxW = CARD_X + CARD_W - 34 - textX;
 
       if (itemDesc) {
-        let titleSize = 30;
+        let titleSize = 29;
         ctx.font = `700 ${titleSize}px ${FONT_FAMILY}`;
-        while (titleSize > 23 && ctx.measureText(itemTitle).width > textMaxW) {
+        while (titleSize > 22 && ctx.measureText(itemTitle).width > textMaxW) {
           titleSize -= 2;
           ctx.font = `700 ${titleSize}px ${FONT_FAMILY}`;
         }
 
+        const titleH = Math.round(titleSize * 1.38);
         const descBlock = measureFittedText(
           ctx,
           itemDesc,
           textMaxW,
-          cardH - 76,
+          Math.max(54, cardH - titleH - 52),
           400,
-          25,
-          19,
-          1.52,
+          24,
+          18,
+          1.56,
           2
         );
 
-        const contentH = Math.round(titleSize * 1.25) + 12 + descBlock.totalHeight;
-        const startY = cy + Math.max(24, Math.round((cardH - contentH) / 2));
+        const contentH = titleH + 10 + descBlock.totalHeight;
+        const startY = cy + Math.max(22, Math.round((cardH - contentH) / 2));
 
         ctx.save();
         ctx.font = `700 ${titleSize}px ${FONT_FAMILY}`;
         ctx.fillStyle = PALETTE.textPrimary;
         ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        ctx.fillText(itemTitle, textX, startY);
+        ctx.textBaseline = "alphabetic";
+        ctx.fillText(itemTitle, textX, startY + Math.round(titleSize * 0.9));
         ctx.restore();
 
         drawFittedBodyLines(
           ctx,
           descBlock,
           textX,
-          startY + Math.round(titleSize * 1.25) + 12,
+          startY + titleH + 10,
           PALETTE.textSecondary,
           false
         );
@@ -785,9 +830,9 @@ export async function renderDynamicSlide(
           textMaxW,
           cardH - 44,
           400,
-          28,
+          27,
           20,
-          1.52,
+          1.56,
           2
         );
         const startY = cy + Math.max(22, Math.round((cardH - singleBlock.totalHeight) / 2));
@@ -803,10 +848,10 @@ export async function renderDynamicSlide(
   // 5. CLEAN CTA OUTRO — Unobstructed Top Image + Content-Hugging Centered CTA Card
   // ---------------------------------------------------------------------------
   const ctaInnerW = CARD_W - 96;
-  const ctaHeadline = measureFittedText(ctx, slide.headline_mm, ctaInnerW, 180, 700, 48, 34, 1.34, 3);
-  const ctaBody = measureFittedText(ctx, slide.body_mm, ctaInnerW - 24, 130, 400, 29, 21, 1.58, 2);
+  const ctaHeadline = measureFittedText(ctx, slide.headline_mm, ctaInnerW, 180, 700, 46, 32, 1.42, 3);
+  const ctaBody = measureFittedText(ctx, slide.body_mm, ctaInnerW - 24, 130, 400, 28, 20, 1.62, 2);
 
-  const ctaPadTop = 42;
+  const ctaPadTop = 40;
   const ctaPillH = 42;
   const ctaGap1 = 26;
   const ctaGap2 = 18;
@@ -814,53 +859,51 @@ export async function renderDynamicSlide(
   const ctaActionRowH = 50;
   const ctaPadBot = 40;
 
-  const ctaCardH =
+  const ctaCardH = Math.round(
     ctaPadTop +
-    ctaPillH +
-    ctaGap1 +
-    ctaHeadline.totalHeight +
-    ctaGap2 +
-    ctaBody.totalHeight +
-    ctaGap3 +
-    ctaActionRowH +
-    ctaPadBot;
+      ctaPillH +
+      ctaGap1 +
+      ctaHeadline.totalHeight +
+      ctaGap2 +
+      ctaBody.totalHeight +
+      ctaGap3 +
+      ctaActionRowH +
+      ctaPadBot
+  );
 
   const ctaCardY = SAFE_BOTTOM - ctaCardH;
-  const ctaImgH = Math.max(340, ctaCardY - BLOCK_GAP - SAFE_TOP);
+  const ctaImgH = Math.max(360, ctaCardY - BLOCK_GAP - SAFE_TOP);
 
-  // Clean unobstructed Image Rectangle on top (ZERO logo/text stamped over the photo!)
   if (slideVisual) {
     drawRoundedCoverImage(ctx, slideVisual, CARD_X, SAFE_TOP, CARD_W, ctaImgH, 28);
   } else {
     drawCardSurface(ctx, CARD_X, SAFE_TOP, CARD_W, ctaImgH, 28);
   }
 
-  // Content-Hugging Centered CTA Card below
   drawCardSurface(ctx, CARD_X, ctaCardY, CARD_W, ctaCardH, 28);
 
-  const pillBottom = drawPillBadge(
+  const pill = drawPillBadge(
     ctx,
     `${slide.emoji}  ${slide.badge}`,
-    W / 2,
+    CANVAS_W / 2,
     ctaCardY + ctaPadTop,
     true,
     true
   );
 
-  const hlY = pillBottom + ctaGap1;
-  drawFittedTwoToneLines(ctx, ctaHeadline, W / 2, hlY, true);
+  const hlY = pill.bottom + ctaGap1;
+  drawFittedTwoToneLines(ctx, ctaHeadline, CANVAS_W / 2, hlY, true);
 
   const bodyY = hlY + ctaHeadline.totalHeight + ctaGap2;
-  drawFittedBodyLines(ctx, ctaBody, W / 2, bodyY, PALETTE.textSecondary, true);
+  drawFittedBodyLines(ctx, ctaBody, CANVAS_W / 2, bodyY, PALETTE.textSecondary, true);
 
-  // Crisp Save · Comment · Share action pills inside the dark card
   const actions = ["🔖 Save ထားမယ်", "💬 Comment ရေးမယ်", "↗ Share လုပ်မယ်"];
   ctx.save();
   ctx.font = `600 20px ${FONT_FAMILY}`;
-  const pillWidths = actions.map((a) => ctx.measureText(a).width + 38);
+  const pillWidths = actions.map((a) => Math.round(ctx.measureText(a).width + 38));
   const gap = 16;
   const totalPillW = pillWidths.reduce((s, w) => s + w, 0) + gap * (actions.length - 1);
-  let curX = (W - totalPillW) / 2;
+  let curX = Math.round((CANVAS_W - totalPillW) / 2);
   const stripY = bodyY + ctaBody.totalHeight + ctaGap3;
 
   actions.forEach((label, i) => {

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fetchFullArticleText } from "@/lib/article-extractor";
-import { gatherSubjectVisualAssets, type SubjectVisualAssets } from "@/lib/article-visuals";
+import { gatherSubjectVisualAssets } from "@/lib/article-visuals";
 import { hasPinSession } from "@/lib/auth";
-import { generateDesignPackInBurmese, type DesignPackResult } from "@/lib/gemini";
+import { generateDesignPackInBurmese } from "@/lib/gemini";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import type { NewsCategory } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
 export const maxDuration = 45;
 
 const requestSchema = z.object({
@@ -14,18 +15,15 @@ const requestSchema = z.object({
   regenerate: z.boolean().optional().default(false),
 });
 
-interface CachedDesignResponse {
-  pack: DesignPackResult;
-  visual_assets: SubjectVisualAssets;
-}
-
-const packCache = new Map<string, CachedDesignResponse>();
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+};
 
 export async function POST(request: Request) {
   if (!(await hasPinSession())) {
     return NextResponse.json(
       { error: "PIN unlock required to generate design pack." },
-      { status: 401 }
+      { status: 401, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -33,26 +31,21 @@ export async function POST(request: Request) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid JSON body." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Valid articleId is required." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Valid articleId is required." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 
-  const { articleId, regenerate } = parsed.data;
-
-  if (!regenerate) {
-    const cached = packCache.get(articleId);
-    if (cached) {
-      return NextResponse.json({
-        cached: true,
-        pack: cached.pack,
-        visual_assets: cached.visual_assets,
-      });
-    }
-  }
+  const { articleId } = parsed.data;
 
   try {
     const supabase = createSupabaseServerClient();
@@ -63,10 +56,16 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (fetchError) {
-      return NextResponse.json({ error: "Failed to load article." }, { status: 500 });
+      return NextResponse.json(
+        { error: "Failed to load article." },
+        { status: 500, headers: NO_STORE_HEADERS }
+      );
     }
     if (!article) {
-      return NextResponse.json({ error: "Article not found." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Article not found." },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
     }
 
     let contentEn = article.content_en as string | null;
@@ -97,11 +96,12 @@ export async function POST(request: Request) {
       subjectDomain: pack.subject_domain,
     });
 
-    packCache.set(articleId, { pack, visual_assets });
-
-    return NextResponse.json({ cached: false, pack, visual_assets });
+    return NextResponse.json(
+      { cached: false, pack, visual_assets },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to generate design pack.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: 500, headers: NO_STORE_HEADERS });
   }
 }

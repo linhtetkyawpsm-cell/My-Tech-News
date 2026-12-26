@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SubjectVisualAssets } from "@/lib/article-visuals";
 import {
   getLayoutImageDims,
   renderDynamicSlide,
@@ -20,7 +21,6 @@ import {
   type DesignSlideData,
   type SubjectBrandMeta,
 } from "@/lib/design-renderer";
-import type { SubjectVisualAssets } from "@/lib/article-visuals";
 import { httpUrl } from "@/lib/format";
 import type { SlideLayoutId } from "@/lib/gemini";
 import type { NewsArticle } from "@/lib/types";
@@ -77,15 +77,30 @@ function buildAiVisualUrl(
       ? slide.visual_prompt.trim()
       : `${subjectName ? `${subjectName} - ` : ""}${articleTitle}, ${slide.badge} concept, modern 3D editorial tech illustration`;
   const subjectParam = subjectName ? `&subject=${encodeURIComponent(subjectName)}` : "";
-  return `/api/design-image?prompt=${encodeURIComponent(prompt)}${subjectParam}&w=${dims.w}&h=${dims.h}&seed=${seed}`;
+  return `/api/design-image?prompt=${encodeURIComponent(prompt)}${subjectParam}&w=${dims.w}&h=${dims.h}&seed=${seed}&t=${Date.now()}`;
 }
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+// Timeout-protected image loader so mobile Safari/Chrome NEVER hangs on slow network requests
+function loadImageWithTimeout(src: string, timeoutMs = 8000): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    let settled = false;
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+
+    const finish = (result: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      img.src = "";
+      finish(null);
+    }, timeoutMs);
+
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
     img.src = src;
   });
 }
@@ -104,8 +119,8 @@ export default function DesignStudioCard({
   const [slideUrls, setSlideUrls] = useState<Record<number, string>>({});
   const [slideSeeds, setSlideSeeds] = useState<Record<number, number>>(DEFAULT_SEEDS);
   const [refreshingSlides, setRefreshingSlides] = useState<Record<number, boolean>>({});
+  const [upgradingAi, setUpgradingAi] = useState(false);
   const [useOriginalHeroOnSlide1, setUseOriginalHeroOnSlide1] = useState(true);
-  const [renderingSlides, setRenderingSlides] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
@@ -118,30 +133,53 @@ export default function DesignStudioCard({
   const subjectBrandRef = useRef<SubjectBrandMeta | null>(null);
   const slideVisualsRef = useRef<Record<number, HTMLImageElement | null>>({});
   const seedsRef = useRef<Record<number, number>>(DEFAULT_SEEDS);
+  const renderRunIdRef = useRef(0);
+
   const hasOriginalPhoto = Boolean(
     httpUrl(article.image_url) || (visualAssets?.gallery_images?.length ?? 0) > 0
   );
 
-  const ensureBaseAssets = useCallback(async () => {
+  const ensureFontsAndBaseAssets = useCallback(async () => {
+    // Explicitly load both 400 & 700 Myanmar weights with a Burmese sample string for iOS Safari / Android Chrome
     if (typeof document !== "undefined" && "fonts" in document) {
-      await Promise.allSettled([
-        document.fonts.load('400 32px "CustomMyanmar"'),
-        document.fonts.load('700 54px "CustomMyanmar"'),
-        document.fonts.ready,
+      await Promise.race([
+        Promise.allSettled([
+          document.fonts.load('400 30px "CustomMyanmar"', "မြန်မာ"),
+          document.fonts.load('700 48px "CustomMyanmar"', "မြန်မာ"),
+          document.fonts.load('700 30px "Plus Jakarta Sans"', "Tech"),
+          document.fonts.ready,
+        ]),
+        new Promise((r) => setTimeout(r, 2500)),
       ]);
     }
 
+    const tasks: Promise<unknown>[] = [];
     if (!logoImgRef.current) {
-      logoImgRef.current = await loadImage("/icon-192.png");
+      tasks.push(
+        loadImageWithTimeout("/icon-192.png", 4000).then((img) => {
+          logoImgRef.current = img;
+        })
+      );
     }
     if (fallbackImgsRef.current.length !== FALLBACK_COVERS.length) {
-      fallbackImgsRef.current = await Promise.all(FALLBACK_COVERS.map((p) => loadImage(p)));
+      tasks.push(
+        Promise.all(FALLBACK_COVERS.map((p) => loadImageWithTimeout(p, 4000))).then((imgs) => {
+          fallbackImgsRef.current = imgs;
+        })
+      );
     }
     const articleUrl = httpUrl(article.image_url);
     if (articleUrl && !originalHeroImgRef.current) {
-      originalHeroImgRef.current = await loadImage(
-        `/api/image-proxy?url=${encodeURIComponent(articleUrl)}`
+      tasks.push(
+        loadImageWithTimeout(`/api/image-proxy?url=${encodeURIComponent(articleUrl)}`, 5000).then(
+          (img) => {
+            originalHeroImgRef.current = img;
+          }
+        )
       );
+    }
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
     }
   }, [article.image_url]);
 
@@ -153,118 +191,119 @@ export default function DesignStudioCard({
     [layoutOverrides]
   );
 
-  const renderSingleSlide = useCallback(
-    async (
-      slide: DesignSlideData,
-      seed: number,
-      options?: {
-        forceOriginalHero?: boolean;
-        forceAi?: boolean;
-        reuseCachedVisual?: boolean;
-      }
-    ): Promise<string> => {
-      await ensureBaseAssets();
-      const layout = resolveSlideLayout(slide);
-      const subjectName = visualAssets?.subject_name || pack?.subject_name || null;
+  const getFallbackForSlide = (slideNumber: number): HTMLImageElement | null => {
+    return (
+      fallbackImgsRef.current[(slideNumber - 1) % FALLBACK_COVERS.length] ??
+      fallbackImgsRef.current[0] ??
+      null
+    );
+  };
 
-      // Distinct fallback per slide so Slides 2–5 never repeat the article's hero photo
-      const distinctFallback =
-        fallbackImgsRef.current[(slide.slide_number - 1) % FALLBACK_COVERS.length] ??
-        fallbackImgsRef.current[0] ??
-        null;
-
-      // Real extracted article/subject photo assigned to this slide index (if unique one exists)
-      const realGalleryImg = galleryImgsRef.current[slide.slide_number - 1] ?? null;
-
-      let slideVisual: HTMLImageElement | null = null;
-      if (slide.slide_number === 1 && options?.forceOriginalHero) {
-        slideVisual = realGalleryImg ?? originalHeroImgRef.current;
-      } else if (options?.reuseCachedVisual && slideVisualsRef.current[slide.slide_number]) {
-        slideVisual = slideVisualsRef.current[slide.slide_number];
-      } else if (!options?.forceAi && realGalleryImg) {
-        // Use the real extracted product/brand/article photo for this slide!
-        slideVisual = realGalleryImg;
-        slideVisualsRef.current[slide.slide_number] = realGalleryImg;
-      } else {
-        const aiUrl = buildAiVisualUrl(slide, article.title, subjectName, layout, seed);
-        const fetched = await loadImage(aiUrl);
-        if (fetched) {
-          slideVisualsRef.current[slide.slide_number] = fetched;
-        }
-        slideVisual =
-          fetched ??
-          (slide.slide_number === 1
-            ? (realGalleryImg ?? originalHeroImgRef.current ?? distinctFallback)
-            : distinctFallback);
-      }
-
-      return renderDynamicSlide(slide, slideVisual, logoImgRef.current, subjectBrandRef.current);
-    },
-    [article.title, ensureBaseAssets, pack?.subject_name, visualAssets?.subject_name]
-  );
-
-  // Load real subject gallery + official brand logo, then render all 5 slides in gentle batches
+  // Two-pass instant rendering when a new pack arrives:
+  // Pass 1 (<400ms): Render all 5 slides IMMEDIATELY on Tap #1 using real photos + crisp covers
+  // Pass 2 (background): Upgrade slides without a real photo using subject-specific AI visuals
   useEffect(() => {
     if (!pack) return;
-    let active = true;
+    const runId = ++renderRunIdRef.current;
     slideVisualsRef.current = {};
 
-    async function renderAll() {
-      setRenderingSlides(true);
-      try {
-        await ensureBaseAssets();
+    async function runTwoPassRender() {
+      await ensureFontsAndBaseAssets();
+      if (renderRunIdRef.current !== runId) return;
 
-        // Preload official brand logo + real extracted article/subject images via same-origin proxy
-        const brandName = visualAssets?.subject_name || pack?.subject_name || null;
-        const [brandLogo, galleryLoaded] = await Promise.all([
-          visualAssets?.brand_logo_url
-            ? loadImage(`/api/image-proxy?url=${encodeURIComponent(visualAssets.brand_logo_url)}`)
-            : Promise.resolve(null),
-          Promise.all(
-            (visualAssets?.gallery_images ?? []).map((u) =>
-              loadImage(`/api/image-proxy?url=${encodeURIComponent(u)}`)
+      const brandName = visualAssets?.subject_name || pack?.subject_name || null;
+
+      // Load brand logo + real article images in parallel with strict 5s timeout
+      const [brandLogo, galleryLoaded] = await Promise.all([
+        visualAssets?.brand_logo_url
+          ? loadImageWithTimeout(
+              `/api/image-proxy?url=${encodeURIComponent(visualAssets.brand_logo_url)}`,
+              4500
             )
-          ),
-        ]);
+          : Promise.resolve(null),
+        Promise.all(
+          (visualAssets?.gallery_images ?? []).map((u) =>
+            loadImageWithTimeout(`/api/image-proxy?url=${encodeURIComponent(u)}`, 5000)
+          )
+        ),
+      ]);
 
-        if (!active) return;
+      if (renderRunIdRef.current !== runId) return;
 
-        subjectBrandRef.current = brandName ? { name: brandName, logoImg: brandLogo } : null;
-        // Filter out failed/tiny images (keep real images >= 260px wide)
-        galleryImgsRef.current = galleryLoaded.filter(
-          (img): img is HTMLImageElement => Boolean(img && img.width >= 260 && img.height >= 160)
+      subjectBrandRef.current = brandName ? { name: brandName, logoImg: brandLogo } : null;
+      galleryImgsRef.current = galleryLoaded.filter(
+        (img): img is HTMLImageElement => Boolean(img && img.width >= 240 && img.height >= 150)
+      );
+
+      // PASS 1: Instant render of all 5 slides so mobile sees every image immediately on Tap #1
+      const pass1Urls: Record<number, string> = {};
+      const slidesNeedingAi: DesignSlideData[] = [];
+
+      for (const slide of pack!.slides) {
+        const realImg = galleryImgsRef.current[slide.slide_number - 1] ?? null;
+        const initialVisual =
+          realImg ??
+          (slide.slide_number === 1
+            ? (originalHeroImgRef.current ?? getFallbackForSlide(1))
+            : getFallbackForSlide(slide.slide_number));
+
+        slideVisualsRef.current[slide.slide_number] = initialVisual;
+        pass1Urls[slide.slide_number] = await renderDynamicSlide(
+          slide,
+          initialVisual,
+          logoImgRef.current,
+          subjectBrandRef.current
         );
 
-        const slides = pack!.slides;
-
-        // Batch in pairs (1-2, 3-4, 5) to avoid upstream concurrent throttling while staying fast
-        for (let i = 0; i < slides.length; i += 2) {
-          if (!active) return;
-          const batch = slides.slice(i, i + 2);
-          await Promise.all(
-            batch.map(async (slide) => {
-              const seed = seedsRef.current[slide.slide_number] ?? slide.slide_number * 101;
-              const dataUrl = await renderSingleSlide(slide, seed, {
-                forceOriginalHero: slide.slide_number === 1 && galleryImgsRef.current.length > 0,
-              });
-              if (active) {
-                setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
-              }
-            })
-          );
+        // Queue subject-specific AI visual upgrade for slides that don't have their own real photo
+        if (!realImg && !(slide.slide_number === 1 && originalHeroImgRef.current)) {
+          slidesNeedingAi.push(slide);
         }
-      } finally {
-        if (active) setRenderingSlides(false);
+      }
+
+      if (renderRunIdRef.current !== runId) return;
+      setSlideUrls(pass1Urls);
+
+      // PASS 2: Progressive background upgrade with subject-specific AI visuals (never blocks UI!)
+      if (slidesNeedingAi.length > 0) {
+        setUpgradingAi(true);
+        try {
+          for (let i = 0; i < slidesNeedingAi.length; i += 2) {
+            if (renderRunIdRef.current !== runId) return;
+            const batch = slidesNeedingAi.slice(i, i + 2);
+            await Promise.all(
+              batch.map(async (slide) => {
+                const layout = resolveSlideLayout(slide);
+                const seed = seedsRef.current[slide.slide_number] ?? slide.slide_number * 101;
+                const aiUrl = buildAiVisualUrl(slide, article.title, brandName, layout, seed);
+                const aiImg = await loadImageWithTimeout(aiUrl, 13_000);
+                if (!aiImg || renderRunIdRef.current !== runId) return;
+
+                slideVisualsRef.current[slide.slide_number] = aiImg;
+                const upgraded = await renderDynamicSlide(
+                  slide,
+                  aiImg,
+                  logoImgRef.current,
+                  subjectBrandRef.current
+                );
+                if (renderRunIdRef.current === runId) {
+                  setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: upgraded }));
+                }
+              })
+            );
+          }
+        } finally {
+          if (renderRunIdRef.current === runId) {
+            setUpgradingAi(false);
+          }
+        }
       }
     }
 
-    void renderAll();
-    return () => {
-      active = false;
-    };
-  }, [ensureBaseAssets, pack, renderSingleSlide, visualAssets]);
+    void runTwoPassRender();
+  }, [article.title, ensureFontsAndBaseAssets, pack, visualAssets]);
 
-  // Cycle layout style for an individual slide (instant re-compose!)
+  // Cycle layout style for an individual slide (instant re-compose using current visual!)
   async function handleCycleLayout(rawSlide: DesignSlideData) {
     if (refreshingSlides[rawSlide.slide_number]) return;
     const currentSlide = getEffectiveSlide(rawSlide);
@@ -280,18 +319,23 @@ export default function DesignStudioCard({
     setLayoutOverrides((prev) => ({ ...prev, [rawSlide.slide_number]: nextLayout }));
     setRefreshingSlides((prev) => ({ ...prev, [rawSlide.slide_number]: true }));
     try {
-      const seed = slideSeeds[rawSlide.slide_number] ?? rawSlide.slide_number * 101;
-      const dataUrl = await renderSingleSlide(updatedSlide, seed, {
-        forceOriginalHero: rawSlide.slide_number === 1 && useOriginalHeroOnSlide1,
-        reuseCachedVisual: true,
-      });
+      await ensureFontsAndBaseAssets();
+      const visual =
+        slideVisualsRef.current[rawSlide.slide_number] ??
+        getFallbackForSlide(rawSlide.slide_number);
+      const dataUrl = await renderDynamicSlide(
+        updatedSlide,
+        visual,
+        logoImgRef.current,
+        subjectBrandRef.current
+      );
       setSlideUrls((prev) => ({ ...prev, [rawSlide.slide_number]: dataUrl }));
     } finally {
       setRefreshingSlides((prev) => ({ ...prev, [rawSlide.slide_number]: false }));
     }
   }
 
-  // Regenerate ONLY the AI visual for a single slide
+  // Generate a fresh subject-specific AI visual for a single slide
   async function handleRefreshSlideImage(rawSlide: DesignSlideData) {
     if (refreshingSlides[rawSlide.slide_number]) return;
     const slide = getEffectiveSlide(rawSlide);
@@ -307,11 +351,26 @@ export default function DesignStudioCard({
 
     setRefreshingSlides((prev) => ({ ...prev, [slide.slide_number]: true }));
     try {
-      const dataUrl = await renderSingleSlide(slide, nextSeed, {
-        forceOriginalHero: false,
-        forceAi: true,
-        reuseCachedVisual: false,
-      });
+      await ensureFontsAndBaseAssets();
+      const brandName = visualAssets?.subject_name || pack?.subject_name || null;
+      const layout = resolveSlideLayout(slide);
+      const aiUrl = buildAiVisualUrl(slide, article.title, brandName, layout, nextSeed);
+      const fetched = await loadImageWithTimeout(aiUrl, 14_000);
+      const visual =
+        fetched ??
+        slideVisualsRef.current[slide.slide_number] ??
+        getFallbackForSlide(slide.slide_number);
+
+      if (fetched) {
+        slideVisualsRef.current[slide.slide_number] = fetched;
+      }
+
+      const dataUrl = await renderDynamicSlide(
+        slide,
+        visual,
+        logoImgRef.current,
+        subjectBrandRef.current
+      );
       setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
     } finally {
       setRefreshingSlides((prev) => ({ ...prev, [slide.slide_number]: false }));
@@ -328,11 +387,34 @@ export default function DesignStudioCard({
     setUseOriginalHeroOnSlide1(nextUseOriginal);
     setRefreshingSlides((prev) => ({ ...prev, 1: true }));
     try {
-      const dataUrl = await renderSingleSlide(slide1, slideSeeds[1] ?? DEFAULT_SEEDS[1], {
-        forceOriginalHero: nextUseOriginal,
-        forceAi: !nextUseOriginal,
-        reuseCachedVisual: false,
-      });
+      await ensureFontsAndBaseAssets();
+      let visual: HTMLImageElement | null = null;
+      if (nextUseOriginal) {
+        visual =
+          galleryImgsRef.current[0] ?? originalHeroImgRef.current ?? getFallbackForSlide(1);
+      } else {
+        const brandName = visualAssets?.subject_name || pack?.subject_name || null;
+        const layout = resolveSlideLayout(slide1);
+        const aiUrl = buildAiVisualUrl(
+          slide1,
+          article.title,
+          brandName,
+          layout,
+          slideSeeds[1] ?? DEFAULT_SEEDS[1]
+        );
+        visual =
+          (await loadImageWithTimeout(aiUrl, 14_000)) ??
+          galleryImgsRef.current[0] ??
+          originalHeroImgRef.current ??
+          getFallbackForSlide(1);
+      }
+      slideVisualsRef.current[1] = visual;
+      const dataUrl = await renderDynamicSlide(
+        slide1,
+        visual,
+        logoImgRef.current,
+        subjectBrandRef.current
+      );
       setSlideUrls((prev) => ({ ...prev, 1: dataUrl }));
     } finally {
       setRefreshingSlides((prev) => ({ ...prev, 1: false }));
@@ -343,6 +425,7 @@ export default function DesignStudioCard({
     setError(null);
     setLoading(true);
     setSlideUrls({});
+    setUpgradingAi(false);
     setUseOriginalHeroOnSlide1(true);
     if (regenerate) {
       const freshBase = Math.floor(Math.random() * 500) + 100;
@@ -357,8 +440,9 @@ export default function DesignStudioCard({
       seedsRef.current = freshSeeds;
     }
     try {
-      const response = await fetch("/api/design-pack", {
+      const response = await fetch(`/api/design-pack?t=${Date.now()}`, {
         method: "POST",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ articleId: article.id, regenerate }),
       });
@@ -495,7 +579,7 @@ export default function DesignStudioCard({
           {loading ? (
             <CreativeAiLoader
               title="Midnight Signal Editorial Design ဖန်တီးနေပါသည်..."
-              subtitle="Content-Fitted Cards + Separated AI Visuals + Z06-Walone (1080×1350 HD)"
+              subtitle="Content-Fitted Cards + Real Photos + Z06-Walone (1080×1350 HD)"
             />
           ) : error ? (
             <div
@@ -526,17 +610,23 @@ export default function DesignStudioCard({
                         : ""}
                     </span>
                   )}
+                  {upgradingAi && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                      <RefreshCw aria-hidden="true" size={10} className="animate-spin text-lime-300" />
+                      AI ပုံအသစ်ဖြည့်နေသည်...
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {hasOriginalPhoto && (
                     <button
                       type="button"
                       onClick={() => void handleToggleSlide1Source()}
-                      disabled={Boolean(refreshingSlides[1]) || renderingSlides}
+                      disabled={Boolean(refreshingSlides[1])}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
                     >
                       <ImageIcon aria-hidden="true" size={13} />
-                      Slide 1: {useOriginalHeroOnSlide1 ? "Original Photo" : "AI Hook Visual"}
+                      Slide 1: {useOriginalHeroOnSlide1 ? "Real Photo" : "AI Hook Visual"}
                     </button>
                   )}
                   <button
@@ -593,11 +683,7 @@ export default function DesignStudioCard({
                               size={18}
                               className="animate-pulse text-lime-300"
                             />
-                            <span>
-                              {renderingSlides
-                                ? `AI ပုံ ဖန်တီးနေသည် (0${slide.slide_number}/05)...`
-                                : "Preparing..."}
-                            </span>
+                            <span>Slide 0{slide.slide_number}/05 ဖန်တီးနေသည်...</span>
                           </div>
                         )}
                         {isRefreshing && (
@@ -621,7 +707,7 @@ export default function DesignStudioCard({
                         </button>
                         <button
                           type="button"
-                          disabled={!dataUrl || isRefreshing || renderingSlides}
+                          disabled={!dataUrl || isRefreshing}
                           onClick={() => void handleCycleLayout(rawSlide)}
                           title={`Switch layout (current: ${LAYOUT_LABELS[layout]})`}
                           className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
@@ -631,7 +717,7 @@ export default function DesignStudioCard({
                         </button>
                         <button
                           type="button"
-                          disabled={!dataUrl || isRefreshing || renderingSlides}
+                          disabled={!dataUrl || isRefreshing}
                           onClick={() => void handleRefreshSlideImage(rawSlide)}
                           title={`Generate new AI visual for Slide 0${slide.slide_number}`}
                           className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
