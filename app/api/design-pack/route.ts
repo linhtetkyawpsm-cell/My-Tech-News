@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fetchFullArticleText } from "@/lib/article-extractor";
+import { gatherSubjectVisualAssets, type SubjectVisualAssets } from "@/lib/article-visuals";
 import { hasPinSession } from "@/lib/auth";
 import { generateDesignPackInBurmese, type DesignPackResult } from "@/lib/gemini";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
@@ -13,7 +14,12 @@ const requestSchema = z.object({
   regenerate: z.boolean().optional().default(false),
 });
 
-const packCache = new Map<string, DesignPackResult>();
+interface CachedDesignResponse {
+  pack: DesignPackResult;
+  visual_assets: SubjectVisualAssets;
+}
+
+const packCache = new Map<string, CachedDesignResponse>();
 
 export async function POST(request: Request) {
   if (!(await hasPinSession())) {
@@ -40,7 +46,11 @@ export async function POST(request: Request) {
   if (!regenerate) {
     const cached = packCache.get(articleId);
     if (cached) {
-      return NextResponse.json({ cached: true, pack: cached });
+      return NextResponse.json({
+        cached: true,
+        pack: cached.pack,
+        visual_assets: cached.visual_assets,
+      });
     }
   }
 
@@ -48,7 +58,7 @@ export async function POST(request: Request) {
     const supabase = createSupabaseServerClient();
     const { data: article, error: fetchError } = await supabase
       .from("news_articles")
-      .select("id,url,title,summary_en,content_en,summary_mm,source,category")
+      .select("id,url,title,image_url,summary_en,content_en,summary_mm,source,category")
       .eq("id", articleId)
       .maybeSingle();
 
@@ -80,9 +90,16 @@ export async function POST(request: Request) {
       category: article.category as NewsCategory,
     });
 
-    packCache.set(articleId, pack);
+    const visual_assets = await gatherSubjectVisualAssets({
+      articleUrl: article.url,
+      heroImageUrl: article.image_url as string | null,
+      subjectName: pack.subject_name,
+      subjectDomain: pack.subject_domain,
+    });
 
-    return NextResponse.json({ cached: false, pack });
+    packCache.set(articleId, { pack, visual_assets });
+
+    return NextResponse.json({ cached: false, pack, visual_assets });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to generate design pack.";
     return NextResponse.json({ error: message }, { status: 500 });

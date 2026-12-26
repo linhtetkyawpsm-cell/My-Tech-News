@@ -33,6 +33,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const rawPrompt = searchParams.get("prompt")?.trim();
+  const subject = searchParams.get("subject")?.trim();
   const w = Math.min(1080, Math.max(384, Number(searchParams.get("w")) || 800));
   const h = Math.min(1080, Math.max(384, Number(searchParams.get("h")) || 512));
   const seed = Number(searchParams.get("seed")) || 42;
@@ -41,7 +42,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "prompt is required" }, { status: 400 });
   }
 
-  const styledPrompt = `${rawPrompt.slice(0, 260)}, deep dark obsidian studio lighting, subtle electric lime green rim light, ultra sleek modern 3D editorial tech photography, clean composition, no text, no letters, no words, no watermark`;
+  const subjectLead =
+    subject && !rawPrompt.toLowerCase().includes(subject.toLowerCase())
+      ? `${subject} tech product visual: `
+      : "";
+  const styledPrompt = `${subjectLead}${rawPrompt.slice(0, 250)}, deep dark obsidian studio lighting, subtle electric lime green rim light, ultra sleek modern 3D editorial tech photography, clean composition, no text, no letters, no watermark`;
   const targetUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
     styledPrompt
   )}?width=${w}&height=${h}&seed=${seed}&nologo=true&enhance=false`;

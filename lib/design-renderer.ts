@@ -475,6 +475,46 @@ function computeTextCardMetrics(
   };
 }
 
+export interface SubjectBrandMeta {
+  name: string;
+  logoImg: HTMLImageElement | null;
+}
+
+function drawSubjectBrandPill(
+  ctx: CanvasRenderingContext2D,
+  brand: SubjectBrandMeta,
+  rightX: number,
+  y: number
+) {
+  ctx.save();
+  ctx.font = `700 19px ${FONT_FAMILY}`;
+  const label = brand.name.slice(0, 22);
+  const textW = ctx.measureText(label).width;
+  const iconSize = brand.logoImg ? 26 : 0;
+  const iconGap = brand.logoImg ? 10 : 0;
+  const padX = 16;
+  const h = 42;
+  const w = padX * 2 + iconSize + iconGap + textW;
+  const drawX = rightX - w;
+
+  roundedRectPath(ctx, drawX, y, w, h, 999);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  if (brand.logoImg) {
+    drawRoundedCoverImage(ctx, brand.logoImg, drawX + padX - 2, y + (h - iconSize) / 2, iconSize, iconSize, 7);
+  }
+
+  ctx.fillStyle = "#f4f4f5";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, drawX + padX + iconSize + iconGap, y + h / 2 + 1);
+  ctx.restore();
+}
+
 function drawContentHuggingTextCard(
   ctx: CanvasRenderingContext2D,
   slide: DesignSlideData,
@@ -482,7 +522,8 @@ function drawContentHuggingTextCard(
   cardY: number,
   cardW: number,
   metrics: ReturnType<typeof computeTextCardMetrics>,
-  solidPill = false
+  solidPill = false,
+  subjectBrand?: SubjectBrandMeta | null
 ) {
   drawCardSurface(ctx, cardX, cardY, cardW, metrics.cardH, 28);
 
@@ -502,6 +543,11 @@ function drawContentHuggingTextCard(
     solidPill
   );
 
+  // Place official subject logo + name pill cleanly on the right of the card header row (only on wide cards)
+  if (subjectBrand && subjectBrand.name && cardW >= 700) {
+    drawSubjectBrandPill(ctx, subjectBrand, cardX + cardW - metrics.padX, pillY);
+  }
+
   const headlineY = pillBottom + metrics.gapAfterPill;
   drawFittedTwoToneLines(ctx, metrics.headline, cardX + metrics.padX, headlineY, false);
 
@@ -512,7 +558,8 @@ function drawContentHuggingTextCard(
 export async function renderDynamicSlide(
   slide: DesignSlideData,
   slideVisual: HTMLImageElement | null,
-  logoImg: HTMLImageElement | null
+  logoImg: HTMLImageElement | null,
+  subjectBrand?: SubjectBrandMeta | null
 ): Promise<string> {
   const W = 1080;
   const H = 1350;
@@ -554,7 +601,8 @@ export async function renderDynamicSlide(
       cardY,
       CARD_W,
       metrics,
-      slide.slide_number === 1
+      slide.slide_number === 1,
+      subjectBrand
     );
 
     drawProgressFooter(ctx, slide.slide_number, slide.badge);
@@ -576,7 +624,8 @@ export async function renderDynamicSlide(
       cardY,
       CARD_W,
       metrics,
-      slide.slide_number === 1
+      slide.slide_number === 1,
+      subjectBrand
     );
 
     const imgY = cardY + metrics.cardH + BLOCK_GAP;

@@ -219,6 +219,8 @@ export const SLIDE_LAYOUTS = [
 export type SlideLayoutId = (typeof SLIDE_LAYOUTS)[number];
 
 const designPackSchema = z.object({
+  subject_name: z.string().min(1).max(60).optional(),
+  subject_domain: z.string().max(100).optional(),
   caption_mm: z.string().min(1),
   hashtags: z.array(z.string().min(1)).min(2).max(10),
   slides: z
@@ -260,6 +262,8 @@ export async function generateDesignPackInBurmese(input: {
     "STRICT RULES:",
     "- Write natural, engaging, modern Burmese (tech-page tone, friendly & informative). Keep tech terms, product names, chip names, and acronyms (AI, LLM, GPU, iPhone, MacBook, OpenAI, Nvidia, etc.) in English inline.",
     STRICT_BURMESE_SCRIPT_RULE,
+    "- subject_name: The exact main product, app, company, or brand name this article is about (e.g., 'Skydive', 'OpenAI', 'Claude', 'iPhone 17', 'Nvidia', 'Cursor'). Keep it short (1–3 English words).",
+    "- subject_domain: The official website domain of that main brand/product if known (e.g., 'openai.com', 'anthropic.com', 'apple.com', 'nvidia.com'). Omit or leave empty string if unsure — do NOT guess fake domains.",
     "- caption_mm: The COMPLETE, detailed Burmese social media post (4 to 6 paragraphs / bullet highlights separated by \\n\\n) with fitting Emojis (🚀, 🔥, ⚡, 💡, 📱, 🤖, 👇, etc.) so readers get the full story in the caption, ending with an engaging comment question.",
     "- hashtags: 4 to 7 relevant hashtags (e.g., '#TechNews', '#AI', '#MyanmarTech').",
     "- slides: EXACTLY 5 slides (slide_number 1 to 5). Slide text must be SHORT, PUNCHY, COMPLETE Burmese sentences (ending cleanly with ။ or ? — NEVER long paragraphs). Put deep details in caption_mm, and crisp highlights on the 5 slides:",
@@ -268,11 +272,11 @@ export async function generateDesignPackInBurmese(input: {
     "  - Slide 3 (layout_style: 'bento_checklist'): Short 2-line Burmese headline_mm (max ~28 chars) + short body_mm + EXACTLY 3 crisp items in bullets_mm formatted as 'Short Title: Short complete 1-line point (max ~52 chars)'.",
     "  - Slide 4 (layout_style: 'top_text_card' or 'split_side_image'): Short 2-line Burmese headline_mm (max ~32 chars) + 1 to 2 crisp complete sentences in body_mm (max ~95 chars).",
     "  - Slide 5 (layout_style: 'clean_cta_outro'): Short 2-line Burmese headline_mm (max ~30 chars) + 1 crisp complete CTA sentence in body_mm asking followers to comment or save (max ~75 chars).",
-    "- visual_prompt (REQUIRED on EVERY slide 1 to 5): Write a UNIQUE, vivid 12–22 word English 3D editorial tech illustration or studio photography prompt specifically depicting THAT slide's exact subject (e.g., macro close-up of sleek titanium smartphone lens, futuristic glowing AI neural core, minimalist dark desk with laptop, neon cyber shield, etc.). Do NOT include any text, letters, logos, or watermarks. Make all 5 slides visually distinct from each other!",
+    "- visual_prompt (REQUIRED on EVERY slide 1 to 5): Write a UNIQUE, vivid 14–24 word English visual prompt that DIRECTLY depicts the article's exact product, brand, or subject (subject_name) in action for THAT slide's specific point (e.g., if the article is about 'Skydive' AI app, depict the Skydive product interface, stylized icon/emblem, fast motion trails, real usage scenario on laptop/phone — NEVER generic unrelated abstract shapes!). Make all 5 slides visually distinct from each other and strictly relevant to subject_name.",
     "- Every slide MUST include a fitting single emoji in 'emoji'.",
     "- Stick strictly to facts present in the article. Do NOT fabricate prices or specs.",
     "- Return ONLY valid JSON matching this exact shape:",
-    '{ "caption_mm": "...", "hashtags": ["#TechNews", "#AI"], "slides": [{ "slide_number": 1, "badge": "AI HOOK", "emoji": "🚀", "layout_style": "top_image_card", "headline_mm": "...", "body_mm": "...", "bullets_mm": [], "visual_prompt": "cinematic macro close-up of glowing crystalline AI processor floating above obsidian glass desk, subtle lime rim light" }] }',
+    '{ "subject_name": "Skydive", "subject_domain": "skydive.ai", "caption_mm": "...", "hashtags": ["#TechNews", "#AI"], "slides": [{ "slide_number": 1, "badge": "AI HOOK", "emoji": "🚀", "layout_style": "top_image_card", "headline_mm": "...", "body_mm": "...", "bullets_mm": [], "visual_prompt": "sleek modern laptop screen showcasing Skydive AI workspace with glowing speed trails on dark obsidian desk, studio macro photography" }] }',
     "",
     `Source: ${input.source}`,
     `Category: ${input.category}`,
@@ -291,6 +295,8 @@ export async function generateDesignPackInBurmese(input: {
 
   const parsed = designPackSchema.parse(parseJsonResponse(response.text));
   return {
+    subject_name: parsed.subject_name,
+    subject_domain: parsed.subject_domain,
     caption_mm: sanitizeBurmeseText(parsed.caption_mm),
     hashtags: parsed.hashtags,
     slides: parsed.slides.map((s) => ({
