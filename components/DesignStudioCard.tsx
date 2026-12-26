@@ -17,17 +17,14 @@ import {
   getLayoutImageDims,
   renderDynamicSlide,
   resolveSlideLayout,
-  THEME_LIST,
-  THEME_PRESETS,
   type DesignSlideData,
 } from "@/lib/design-renderer";
 import { httpUrl } from "@/lib/format";
-import type { DesignThemeId, SlideLayoutId } from "@/lib/gemini";
+import type { SlideLayoutId } from "@/lib/gemini";
 import type { NewsArticle } from "@/lib/types";
 import { CreativeAiLoader } from "./LoadingVisuals";
 
 interface DesignPack {
-  design_theme?: DesignThemeId;
   caption_mm: string;
   hashtags: string[];
   slides: DesignSlideData[];
@@ -42,34 +39,30 @@ const DEFAULT_SEEDS: Record<number, number> = {
 };
 
 const LAYOUT_CYCLE_BY_SLIDE: Record<number, SlideLayoutId[]> = {
-  1: ["hero_poster", "split_editorial"],
-  2: ["magazine_top_photo", "full_bleed_glass", "asymmetric_split", "spotlight_quote"],
-  3: ["bento_checklist", "magazine_top_photo", "full_bleed_glass"],
-  4: ["spotlight_quote", "asymmetric_split", "full_bleed_glass", "magazine_top_photo"],
-  5: ["cta_outro", "full_bleed_glass"],
+  1: ["top_image_card", "top_text_card"],
+  2: ["top_image_card", "top_text_card", "split_side_image"],
+  3: ["bento_checklist", "top_image_card", "top_text_card"],
+  4: ["top_text_card", "top_image_card", "split_side_image"],
+  5: ["clean_cta_outro", "top_image_card"],
 };
 
 const LAYOUT_LABELS: Record<SlideLayoutId, string> = {
-  hero_poster: "Hero Poster",
-  split_editorial: "Split Cover",
-  magazine_top_photo: "Magazine Photo",
-  full_bleed_glass: "Glass Card",
-  asymmetric_split: "Asymmetric",
-  bento_checklist: "Bento Cards",
-  spotlight_quote: "Spotlight",
-  cta_outro: "CTA Outro",
+  top_image_card: "Image Top",
+  top_text_card: "Text Top",
+  bento_checklist: "Bento List",
+  split_side_image: "Side Split",
+  clean_cta_outro: "CTA Card",
 };
 
-function getFallbackCover(article: NewsArticle): string {
-  if (article.source === "Hacker News") return "/covers/hacker-news.jpg";
-  if (article.category === "ai" || article.category === "general") return "/covers/ai-tech.jpg";
-  return "/covers/devices.jpg";
-}
+const FALLBACK_COVERS = [
+  "/covers/ai-tech.jpg",
+  "/covers/devices.jpg",
+  "/covers/hacker-news.jpg",
+] as const;
 
 function buildAiVisualUrl(
   slide: DesignSlideData,
   articleTitle: string,
-  themeId: DesignThemeId,
   layout: SlideLayoutId,
   seed: number
 ): string {
@@ -77,10 +70,8 @@ function buildAiVisualUrl(
   const prompt =
     slide.visual_prompt && slide.visual_prompt.trim().length >= 6
       ? slide.visual_prompt.trim()
-      : `${articleTitle}, ${slide.badge} concept, modern editorial photography`;
-  return `/api/design-image?prompt=${encodeURIComponent(prompt)}&theme=${encodeURIComponent(
-    themeId
-  )}&w=${dims.w}&h=${dims.h}&seed=${seed}`;
+      : `${articleTitle}, ${slide.badge} concept, modern 3D editorial tech illustration`;
+  return `/api/design-image?prompt=${encodeURIComponent(prompt)}&w=${dims.w}&h=${dims.h}&seed=${seed}`;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -102,7 +93,6 @@ export default function DesignStudioCard({
 }) {
   const [open, setOpen] = useState(false);
   const [pack, setPack] = useState<DesignPack | null>(null);
-  const [activeTheme, setActiveTheme] = useState<DesignThemeId>("midnight-signal");
   const [layoutOverrides, setLayoutOverrides] = useState<Record<number, SlideLayoutId>>({});
   const [slideUrls, setSlideUrls] = useState<Record<number, string>>({});
   const [slideSeeds, setSlideSeeds] = useState<Record<number, number>>(DEFAULT_SEEDS);
@@ -115,7 +105,7 @@ export default function DesignStudioCard({
   const [downloadingIndex, setDownloadingIndex] = useState<number | "all" | null>(null);
 
   const logoImgRef = useRef<HTMLImageElement | null>(null);
-  const fallbackImgRef = useRef<HTMLImageElement | null>(null);
+  const fallbackImgsRef = useRef<(HTMLImageElement | null)[]>([]);
   const originalHeroImgRef = useRef<HTMLImageElement | null>(null);
   const slideVisualsRef = useRef<Record<number, HTMLImageElement | null>>({});
   const seedsRef = useRef<Record<number, number>>(DEFAULT_SEEDS);
@@ -133,8 +123,8 @@ export default function DesignStudioCard({
     if (!logoImgRef.current) {
       logoImgRef.current = await loadImage("/icon-192.png");
     }
-    if (!fallbackImgRef.current) {
-      fallbackImgRef.current = await loadImage(getFallbackCover(article));
+    if (fallbackImgsRef.current.length !== FALLBACK_COVERS.length) {
+      fallbackImgsRef.current = await Promise.all(FALLBACK_COVERS.map((p) => loadImage(p)));
     }
     const articleUrl = httpUrl(article.image_url);
     if (articleUrl && !originalHeroImgRef.current) {
@@ -142,7 +132,7 @@ export default function DesignStudioCard({
         `/api/image-proxy?url=${encodeURIComponent(articleUrl)}`
       );
     }
-  }, [article]);
+  }, [article.image_url]);
 
   const getEffectiveSlide = useCallback(
     (slide: DesignSlideData): DesignSlideData => {
@@ -155,13 +145,16 @@ export default function DesignStudioCard({
   const renderSingleSlide = useCallback(
     async (
       slide: DesignSlideData,
-      themeId: DesignThemeId,
       seed: number,
       options?: { forceOriginalHero?: boolean; reuseCachedVisual?: boolean }
     ): Promise<string> => {
       await ensureBaseAssets();
       const layout = resolveSlideLayout(slide);
-      const fallback = originalHeroImgRef.current ?? fallbackImgRef.current;
+      // Distinct fallback per slide so Slides 2–5 never repeat the article's hero photo
+      const distinctFallback =
+        fallbackImgsRef.current[(slide.slide_number - 1) % FALLBACK_COVERS.length] ??
+        fallbackImgsRef.current[0] ??
+        null;
 
       let slideVisual: HTMLImageElement | null = null;
       if (slide.slide_number === 1 && options?.forceOriginalHero && originalHeroImgRef.current) {
@@ -169,43 +162,49 @@ export default function DesignStudioCard({
       } else if (options?.reuseCachedVisual && slideVisualsRef.current[slide.slide_number]) {
         slideVisual = slideVisualsRef.current[slide.slide_number];
       } else {
-        const aiUrl = buildAiVisualUrl(slide, article.title, themeId, layout, seed);
+        const aiUrl = buildAiVisualUrl(slide, article.title, layout, seed);
         const fetched = await loadImage(aiUrl);
         if (fetched) {
           slideVisualsRef.current[slide.slide_number] = fetched;
         }
-        slideVisual = fetched ?? fallback;
+        slideVisual =
+          fetched ??
+          (slide.slide_number === 1
+            ? (originalHeroImgRef.current ?? distinctFallback)
+            : distinctFallback);
       }
 
-      return renderDynamicSlide(slide, themeId, slideVisual, logoImgRef.current);
+      return renderDynamicSlide(slide, slideVisual, logoImgRef.current);
     },
     [article.title, ensureBaseAssets]
   );
 
-  // Initial parallel render when a new pack arrives
+  // Render all 5 slides in gentle staggered batches (2 at a time) so AI image gen never rate-limits
   useEffect(() => {
     if (!pack) return;
     let active = true;
-    const themeForPack: DesignThemeId =
-      pack.design_theme && THEME_PRESETS[pack.design_theme]
-        ? pack.design_theme
-        : "midnight-signal";
-
     slideVisualsRef.current = {};
 
     async function renderAll() {
       setRenderingSlides(true);
       try {
         await ensureBaseAssets();
-        await Promise.all(
-          pack!.slides.map(async (slide) => {
-            const seed = seedsRef.current[slide.slide_number] ?? slide.slide_number * 101;
-            const dataUrl = await renderSingleSlide(slide, themeForPack, seed);
-            if (active) {
-              setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
-            }
-          })
-        );
+        const slides = pack!.slides;
+
+        // Batch in pairs (1-2, 3-4, 5) to avoid upstream concurrent throttling while staying fast
+        for (let i = 0; i < slides.length; i += 2) {
+          if (!active) return;
+          const batch = slides.slice(i, i + 2);
+          await Promise.all(
+            batch.map(async (slide) => {
+              const seed = seedsRef.current[slide.slide_number] ?? slide.slide_number * 101;
+              const dataUrl = await renderSingleSlide(slide, seed);
+              if (active) {
+                setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
+              }
+            })
+          );
+        }
       } finally {
         if (active) setRenderingSlides(false);
       }
@@ -217,40 +216,15 @@ export default function DesignStudioCard({
     };
   }, [ensureBaseAssets, pack, renderSingleSlide]);
 
-  // Switch theme instantly across all 5 slides using cached visuals
-  async function handleSelectTheme(nextTheme: DesignThemeId) {
-    if (!pack || nextTheme === activeTheme || renderingSlides) return;
-    setActiveTheme(nextTheme);
-    setRenderingSlides(true);
-    try {
-      await ensureBaseAssets();
-      const updated: Record<number, string> = {};
-      await Promise.all(
-        pack.slides.map(async (rawSlide) => {
-          const slide = getEffectiveSlide(rawSlide);
-          const seed = slideSeeds[slide.slide_number] ?? slide.slide_number * 101;
-          updated[slide.slide_number] = await renderSingleSlide(slide, nextTheme, seed, {
-            forceOriginalHero: slide.slide_number === 1 && useOriginalHeroOnSlide1,
-            reuseCachedVisual: true,
-          });
-        })
-      );
-      setSlideUrls(updated);
-    } finally {
-      setRenderingSlides(false);
-    }
-  }
-
   // Cycle layout style for an individual slide (instant re-compose!)
   async function handleCycleLayout(rawSlide: DesignSlideData) {
     if (refreshingSlides[rawSlide.slide_number]) return;
     const currentSlide = getEffectiveSlide(rawSlide);
     const currentLayout = resolveSlideLayout(currentSlide);
     const pool = LAYOUT_CYCLE_BY_SLIDE[rawSlide.slide_number] ?? [
-      "magazine_top_photo",
-      "full_bleed_glass",
-      "asymmetric_split",
-      "spotlight_quote",
+      "top_image_card",
+      "top_text_card",
+      "split_side_image",
     ];
     const nextLayout = pool[(pool.indexOf(currentLayout) + 1) % pool.length];
     const updatedSlide: DesignSlideData = { ...rawSlide, layout_style: nextLayout };
@@ -259,7 +233,7 @@ export default function DesignStudioCard({
     setRefreshingSlides((prev) => ({ ...prev, [rawSlide.slide_number]: true }));
     try {
       const seed = slideSeeds[rawSlide.slide_number] ?? rawSlide.slide_number * 101;
-      const dataUrl = await renderSingleSlide(updatedSlide, activeTheme, seed, {
+      const dataUrl = await renderSingleSlide(updatedSlide, seed, {
         forceOriginalHero: rawSlide.slide_number === 1 && useOriginalHeroOnSlide1,
         reuseCachedVisual: true,
       });
@@ -285,7 +259,7 @@ export default function DesignStudioCard({
 
     setRefreshingSlides((prev) => ({ ...prev, [slide.slide_number]: true }));
     try {
-      const dataUrl = await renderSingleSlide(slide, activeTheme, nextSeed, {
+      const dataUrl = await renderSingleSlide(slide, nextSeed, {
         forceOriginalHero: false,
         reuseCachedVisual: false,
       });
@@ -305,15 +279,10 @@ export default function DesignStudioCard({
     setUseOriginalHeroOnSlide1(nextUseOriginal);
     setRefreshingSlides((prev) => ({ ...prev, 1: true }));
     try {
-      const dataUrl = await renderSingleSlide(
-        slide1,
-        activeTheme,
-        slideSeeds[1] ?? DEFAULT_SEEDS[1],
-        {
-          forceOriginalHero: nextUseOriginal,
-          reuseCachedVisual: !nextUseOriginal && Boolean(slideVisualsRef.current[1]),
-        }
-      );
+      const dataUrl = await renderSingleSlide(slide1, slideSeeds[1] ?? DEFAULT_SEEDS[1], {
+        forceOriginalHero: nextUseOriginal,
+        reuseCachedVisual: !nextUseOriginal && Boolean(slideVisualsRef.current[1]),
+      });
       setSlideUrls((prev) => ({ ...prev, 1: dataUrl }));
     } finally {
       setRefreshingSlides((prev) => ({ ...prev, 1: false }));
@@ -359,11 +328,6 @@ export default function DesignStudioCard({
         throw new Error(payload.error || "Failed to generate design pack.");
       }
 
-      const nextTheme: DesignThemeId =
-        payload.pack.design_theme && THEME_PRESETS[payload.pack.design_theme]
-          ? payload.pack.design_theme
-          : "midnight-signal";
-      setActiveTheme(nextTheme);
       setLayoutOverrides({});
       setPack(payload.pack);
     } catch (err) {
@@ -423,7 +387,7 @@ export default function DesignStudioCard({
     setDownloadingIndex(slideNumber);
     triggerDownload(
       dataUrl,
-      `tech-news-${article.id.slice(0, 6)}-${activeTheme}-slide-0${slideNumber}.png`
+      `tech-news-${article.id.slice(0, 6)}-slide-0${slideNumber}.png`
     );
     setTimeout(() => setDownloadingIndex(null), 250);
   }
@@ -437,7 +401,7 @@ export default function DesignStudioCard({
         if (!dataUrl) continue;
         triggerDownload(
           dataUrl,
-          `tech-news-${article.id.slice(0, 6)}-${activeTheme}-slide-0${slide.slide_number}.png`
+          `tech-news-${article.id.slice(0, 6)}-slide-0${slide.slide_number}.png`
         );
         await new Promise((r) => setTimeout(r, 220));
       }
@@ -463,7 +427,7 @@ export default function DesignStudioCard({
           <span>
             Design ထုတ်မယ် (5 Images + Emoji Content)
             <span className="ml-2 hidden rounded-full bg-lime-300/15 px-2 py-0.5 text-[10px] font-bold text-lime-300 sm:inline">
-              Adaptive Editorial AI
+              Midnight Signal
             </span>
           </span>
         </span>
@@ -478,8 +442,8 @@ export default function DesignStudioCard({
         <div className="border-t border-zinc-800/90 px-4 py-5 sm:px-5">
           {loading ? (
             <CreativeAiLoader
-              title="Content နဲ့ လိုက်ဖက်မယ့် Editorial Design Style ဖန်တီးနေပါသည်..."
-              subtitle="Auto Theme Selection + Dynamic Magazine Layouts + AI Visuals (1080×1350 HD)"
+              title="Midnight Signal Editorial Design ဖန်တီးနေပါသည်..."
+              subtitle="Content-Fitted Cards + Separated AI Visuals + Z06-Walone (1080×1350 HD)"
             />
           ) : error ? (
             <div
@@ -501,7 +465,7 @@ export default function DesignStudioCard({
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-lime-300">
                   <Images aria-hidden="true" size={15} />
-                  <span>Dynamic Frameless Carousel (1080×1350 HD)</span>
+                  <span>Midnight Signal Carousel (1080×1350 HD)</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {hasOriginalPhoto && (
@@ -539,47 +503,7 @@ export default function DesignStudioCard({
                 </div>
               </div>
 
-              {/* Dynamic Content-Matched Theme Switcher */}
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/60 p-3">
-                <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-zinc-400">
-                  <span className="font-semibold text-zinc-300">
-                    Design Style (AI က Content အလိုက် အလိုအလျောက်ရွေးပေးထားသည် — ပြောင်းကြည့်နိုင်သည်)
-                  </span>
-                </div>
-                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
-                  {THEME_LIST.map((preset) => {
-                    const selected = preset.id === activeTheme;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        disabled={renderingSlides}
-                        onClick={() => void handleSelectTheme(preset.id)}
-                        className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                          selected
-                            ? "border-lime-300 bg-lime-300/15 text-lime-200"
-                            : "border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:border-zinc-600"
-                        }`}
-                      >
-                        <span
-                          className="size-3.5 rounded-full border border-white/25"
-                          style={{
-                            background: `linear-gradient(135deg, ${preset.bg} 50%, ${preset.accent} 50%)`,
-                          }}
-                        />
-                        <span>{preset.label}</span>
-                        {pack.design_theme === preset.id && (
-                          <span className="rounded bg-white/10 px-1 py-0.5 text-[9px] font-bold uppercase text-lime-300">
-                            AI Pick
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Horizontal Snap Carousel of all 5 Rendered 1080x1350 Dynamic Slides */}
+              {/* Horizontal Snap Carousel of all 5 Rendered 1080x1350 Slides */}
               <div className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-2">
                 {pack.slides.map((rawSlide) => {
                   const slide = getEffectiveSlide(rawSlide);
@@ -611,7 +535,7 @@ export default function DesignStudioCard({
                             />
                             <span>
                               {renderingSlides
-                                ? `Editorial Slide 0${slide.slide_number}/05 ဖန်တီးနေသည်...`
+                                ? `AI ပုံ ဖန်တီးနေသည် (0${slide.slide_number}/05)...`
                                 : "Preparing..."}
                             </span>
                           </div>

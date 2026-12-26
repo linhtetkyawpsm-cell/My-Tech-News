@@ -208,32 +208,17 @@ export async function generateBurmeseVideoScript(input: {
   };
 }
 
-export const DESIGN_THEMES = [
-  "editorial-cream",
-  "midnight-signal",
-  "breaking-crimson",
-  "cobalt-glass",
-  "violet-future",
-  "emerald-growth",
-] as const;
-
-export type DesignThemeId = (typeof DESIGN_THEMES)[number];
-
 export const SLIDE_LAYOUTS = [
-  "hero_poster",
-  "split_editorial",
-  "magazine_top_photo",
-  "full_bleed_glass",
-  "asymmetric_split",
+  "top_image_card",
+  "top_text_card",
   "bento_checklist",
-  "spotlight_quote",
-  "cta_outro",
+  "split_side_image",
+  "clean_cta_outro",
 ] as const;
 
 export type SlideLayoutId = (typeof SLIDE_LAYOUTS)[number];
 
 const designPackSchema = z.object({
-  design_theme: z.enum(DESIGN_THEMES).optional().default("midnight-signal"),
   caption_mm: z.string().min(1),
   hashtags: z.array(z.string().min(1)).min(2).max(10),
   slides: z
@@ -271,30 +256,23 @@ export async function generateDesignPackInBurmese(input: {
 
   const prompt = [
     "You are a top Myanmar Tech Social Media Content Creator & Viral Editorial Carousel Art Director (Instagram / Facebook / TikTok Photo Carousel).",
-    "Turn this tech news article into a bespoke, high-engagement 5-slide editorial carousel design pack + detailed Burmese social media post caption with fitting Emojis.",
+    "Turn this tech news article into a sleek Midnight Signal (dark obsidian + electric lime) 5-slide editorial carousel design pack + detailed Burmese social media post caption with fitting Emojis.",
     "STRICT RULES:",
     "- Write natural, engaging, modern Burmese (tech-page tone, friendly & informative). Keep tech terms, product names, chip names, and acronyms (AI, LLM, GPU, iPhone, MacBook, OpenAI, Nvidia, etc.) in English inline.",
     STRICT_BURMESE_SCRIPT_RULE,
-    "- design_theme: Choose the SINGLE BEST visual theme that fits this article's mood & audience:",
-    "  * 'editorial-cream' — Warm magazine ivory paper + bold ink + vermilion accent (best for everyday life tips, practical guides, human stories, lifestyle tech)",
-    "  * 'midnight-signal' — Deep obsidian + electric lime + Swiss tech grid (best for AI breakthroughs, developer tools, futuristic tech)",
-    "  * 'breaking-crimson' — Charcoal black + signal red/orange (best for breaking alerts, security/privacy warnings, major controversies, urgent shifts)",
-    "  * 'cobalt-glass' — Midnight navy + electric cyan + frosted glass (best for Apple, smartphones, laptops, gadgets, hardware reviews)",
-    "  * 'violet-future' — Cosmic dark indigo + neon violet (best for new AI models, robotics, creative/sci-fi tech)",
-    "  * 'emerald-growth' — Deep pine charcoal + mint emerald (best for startups, tech business, productivity, career & money tips)",
     "- caption_mm: The COMPLETE, detailed Burmese social media post (4 to 6 paragraphs / bullet highlights separated by \\n\\n) with fitting Emojis (🚀, 🔥, ⚡, 💡, 📱, 🤖, 👇, etc.) so readers get the full story in the caption, ending with an engaging comment question.",
     "- hashtags: 4 to 7 relevant hashtags (e.g., '#TechNews', '#AI', '#MyanmarTech').",
-    "- slides: EXACTLY 5 slides (slide_number 1 to 5). Slide text must be SHORT, PUNCHY, COMPLETE Burmese sentences (ending cleanly with ။ or ? — NEVER long paragraphs). Put deep details in caption_mm, and crisp magazine highlights on the 5 slides:",
-    "  - Slide 1 (layout_style: choose 'hero_poster' OR 'split_editorial'): A SCROLL-STOPPING, CURIOSITY-DRIVEN Burmese Hook Headline in headline_mm (max ~34 chars, makes people stop scrolling immediately!) + 1 intriguing subtitle sentence in body_mm (max ~48 chars).",
-    "  - Slide 2 (layout_style: choose 'magazine_top_photo' OR 'full_bleed_glass' OR 'asymmetric_split'): Short 2-line Burmese headline_mm (max ~32 chars) + 1 to 2 crisp complete sentences in body_mm (max ~95 chars).",
+    "- slides: EXACTLY 5 slides (slide_number 1 to 5). Slide text must be SHORT, PUNCHY, COMPLETE Burmese sentences (ending cleanly with ။ or ? — NEVER long paragraphs). Put deep details in caption_mm, and crisp highlights on the 5 slides:",
+    "  - Slide 1 (layout_style: 'top_image_card' or 'top_text_card'): A SCROLL-STOPPING, CURIOSITY-DRIVEN Burmese Hook Headline in headline_mm (max ~34 chars, makes people stop scrolling immediately!) + 1 intriguing subtitle sentence in body_mm (max ~52 chars).",
+    "  - Slide 2 (layout_style: 'top_image_card' or 'split_side_image'): Short 2-line Burmese headline_mm (max ~32 chars) + 1 to 2 crisp complete sentences in body_mm (max ~95 chars).",
     "  - Slide 3 (layout_style: 'bento_checklist'): Short 2-line Burmese headline_mm (max ~28 chars) + short body_mm + EXACTLY 3 crisp items in bullets_mm formatted as 'Short Title: Short complete 1-line point (max ~52 chars)'.",
-    "  - Slide 4 (layout_style: choose 'spotlight_quote' OR 'asymmetric_split' OR 'full_bleed_glass', different from Slide 2!): Short 2-line Burmese headline_mm (max ~32 chars) + 1 to 2 crisp complete sentences in body_mm (max ~95 chars).",
-    "  - Slide 5 (layout_style: 'cta_outro'): Short 2-line Burmese headline_mm (max ~30 chars) + 1 crisp complete CTA sentence in body_mm asking followers to comment or save (max ~75 chars).",
-    "- visual_prompt (REQUIRED on EVERY slide 1 to 5): Write a UNIQUE, vivid 12–22 word English editorial photography or 3D art prompt specifically depicting THAT slide's exact subject (e.g., macro close-up of sleek titanium smartphone camera lens, human hand holding glowing AI hologram card, minimalist workspace with laptop and coffee, futuristic cyber security lock, etc.). Do NOT include any text, letters, logos, or watermarks. Make all 5 slides visually distinct from each other!",
+    "  - Slide 4 (layout_style: 'top_text_card' or 'split_side_image'): Short 2-line Burmese headline_mm (max ~32 chars) + 1 to 2 crisp complete sentences in body_mm (max ~95 chars).",
+    "  - Slide 5 (layout_style: 'clean_cta_outro'): Short 2-line Burmese headline_mm (max ~30 chars) + 1 crisp complete CTA sentence in body_mm asking followers to comment or save (max ~75 chars).",
+    "- visual_prompt (REQUIRED on EVERY slide 1 to 5): Write a UNIQUE, vivid 12–22 word English 3D editorial tech illustration or studio photography prompt specifically depicting THAT slide's exact subject (e.g., macro close-up of sleek titanium smartphone lens, futuristic glowing AI neural core, minimalist dark desk with laptop, neon cyber shield, etc.). Do NOT include any text, letters, logos, or watermarks. Make all 5 slides visually distinct from each other!",
     "- Every slide MUST include a fitting single emoji in 'emoji'.",
     "- Stick strictly to facts present in the article. Do NOT fabricate prices or specs.",
     "- Return ONLY valid JSON matching this exact shape:",
-    '{ "design_theme": "cobalt-glass", "caption_mm": "...", "hashtags": ["#TechNews", "#AI"], "slides": [{ "slide_number": 1, "badge": "AI HOOK", "emoji": "🚀", "layout_style": "hero_poster", "headline_mm": "...", "body_mm": "...", "bullets_mm": [], "visual_prompt": "cinematic macro close-up of glowing crystalline AI processor floating above glass desk, shallow depth of field, editorial photography" }] }',
+    '{ "caption_mm": "...", "hashtags": ["#TechNews", "#AI"], "slides": [{ "slide_number": 1, "badge": "AI HOOK", "emoji": "🚀", "layout_style": "top_image_card", "headline_mm": "...", "body_mm": "...", "bullets_mm": [], "visual_prompt": "cinematic macro close-up of glowing crystalline AI processor floating above obsidian glass desk, subtle lime rim light" }] }',
     "",
     `Source: ${input.source}`,
     `Category: ${input.category}`,
@@ -313,7 +291,6 @@ export async function generateDesignPackInBurmese(input: {
 
   const parsed = designPackSchema.parse(parseJsonResponse(response.text));
   return {
-    design_theme: parsed.design_theme,
     caption_mm: sanitizeBurmeseText(parsed.caption_mm),
     hashtags: parsed.hashtags,
     slides: parsed.slides.map((s) => ({
