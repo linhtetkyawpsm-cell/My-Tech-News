@@ -5,12 +5,13 @@ import {
   ChevronDown,
   Copy,
   Download,
+  ImageIcon,
   Images,
   Palette,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { httpUrl } from "@/lib/format";
 import type { NewsArticle } from "@/lib/types";
 import { CreativeAiLoader } from "./LoadingVisuals";
@@ -22,6 +23,7 @@ interface DesignSlide {
   headline_mm: string;
   body_mm: string;
   bullets_mm?: string[];
+  visual_prompt?: string;
 }
 
 interface DesignPack {
@@ -38,20 +40,35 @@ const FRAME_PATHS = [
   "/design/frame-05.png",
 ] as const;
 
-const ELEMENTS_SHEET_PATH = "/design/elements-sheet.jpg";
+const SLIDE_IMAGE_DIMS: Record<number, { w: number; h: number }> = {
+  1: { w: 960, h: 640 },
+  2: { w: 960, h: 400 },
+  3: { w: 512, h: 512 },
+  4: { w: 960, h: 480 },
+  5: { w: 640, h: 480 },
+};
 
-// Exact quadrant source coordinates inside the 1536x1024 3D elements sprite sheet
-const ELEMENT_RECTS = {
-  chip: { sx: 24, sy: 16, sw: 720, sh: 480 },
-  shield: { sx: 792, sy: 16, sw: 720, sh: 480 },
-  search: { sx: 24, sy: 528, sw: 720, sh: 480 },
-  chat: { sx: 792, sy: 528, sw: 720, sh: 480 },
-} as const;
+const DEFAULT_SEEDS: Record<number, number> = {
+  1: 101,
+  2: 202,
+  3: 303,
+  4: 404,
+  5: 505,
+};
 
 function getFallbackCover(article: NewsArticle): string {
   if (article.source === "Hacker News") return "/covers/hacker-news.jpg";
   if (article.category === "ai" || article.category === "general") return "/covers/ai-tech.jpg";
   return "/covers/devices.jpg";
+}
+
+function buildAiVisualUrl(slide: DesignSlide, articleTitle: string, seed: number): string {
+  const dims = SLIDE_IMAGE_DIMS[slide.slide_number] ?? { w: 800, h: 512 };
+  const prompt =
+    slide.visual_prompt && slide.visual_prompt.trim().length >= 6
+      ? slide.visual_prompt.trim()
+      : `${articleTitle}, ${slide.badge} concept, futuristic dark obsidian studio 3D tech editorial scene`;
+  return `/api/design-image?prompt=${encodeURIComponent(prompt)}&w=${dims.w}&h=${dims.h}&seed=${seed}`;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -72,36 +89,14 @@ function drawCoverImage(
   w: number,
   h: number
 ) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
   const scale = Math.max(w / img.width, h / img.height);
   const dw = img.width * scale;
   const dh = img.height * scale;
   ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
-}
-
-function drawSpriteElementCentered(
-  ctx: CanvasRenderingContext2D,
-  sheet: HTMLImageElement,
-  rect: { sx: number; sy: number; sw: number; sh: number },
-  destX: number,
-  destY: number,
-  destW: number,
-  destH: number,
-  pad = 24
-) {
-  const innerW = destW - pad * 2;
-  const innerH = destH - pad * 2;
-  const scale = Math.min(innerW / rect.sw, innerH / rect.sh);
-  const dw = rect.sw * scale;
-  const dh = rect.sh * scale;
-  const dx = destX + (destW - dw) / 2;
-  const dy = destY + (destH - dh) / 2;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(destX, destY, destW, destH);
-  ctx.clip();
-  ctx.globalCompositeOperation = "screen";
-  ctx.drawImage(sheet, rect.sx, rect.sy, rect.sw, rect.sh, dx, dy, dw, dh);
   ctx.restore();
 }
 
@@ -243,52 +238,10 @@ function drawAutoFitBody(
   return y;
 }
 
-function drawSubtleGridAndGlow(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number
-) {
-  ctx.save();
-  ctx.fillStyle = "#080a08";
-  ctx.fillRect(x, y, w, h);
-
-  const glow = ctx.createRadialGradient(
-    x + w / 2,
-    y + h / 2,
-    18,
-    x + w / 2,
-    y + h / 2,
-    Math.max(w, h) * 0.52
-  );
-  glow.addColorStop(0, "rgba(163, 230, 53, 0.24)");
-  glow.addColorStop(1, "rgba(8, 10, 8, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(x, y, w, h);
-
-  ctx.strokeStyle = "rgba(190, 242, 100, 0.08)";
-  ctx.lineWidth = 1;
-  for (let gx = x; gx < x + w; gx += 42) {
-    ctx.beginPath();
-    ctx.moveTo(gx, y);
-    ctx.lineTo(gx, y + h);
-    ctx.stroke();
-  }
-  for (let gy = y; gy < y + h; gy += 42) {
-    ctx.beginPath();
-    ctx.moveTo(x, gy);
-    ctx.lineTo(x + w, gy);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 async function renderBrandedSlide(
   slide: DesignSlide,
   frameImg: HTMLImageElement | null,
-  heroImg: HTMLImageElement | null,
-  elementsSheet: HTMLImageElement | null
+  slideVisual: HTMLImageElement | null
 ): Promise<string> {
   const W = 1080;
   const H = 1350;
@@ -304,104 +257,32 @@ async function renderBrandedSlide(
   ctx.fillStyle = "#090a09";
   ctx.fillRect(0, 0, W, H);
 
-  // STEP 1: Draw imagery BEHIND each slide's transparent cutout window
-  if (slide.slide_number === 1) {
-    if (heroImg) {
-      drawCoverImage(ctx, heroImg, 0, 140, W, 660);
-    }
-  } else if (slide.slide_number === 2) {
-    // Center rounded cutout window (x: 68..1012, y: 522..888)
-    drawSubtleGridAndGlow(ctx, 56, 512, W - 112, 390);
-    // Subtle glowing circuit lines flanking the CPU chip
-    ctx.save();
-    ctx.strokeStyle = "rgba(190, 242, 100, 0.28)";
-    ctx.lineWidth = 2;
-    for (const ly of [655, 705, 755]) {
-      ctx.beginPath();
-      ctx.moveTo(75, ly);
-      ctx.lineTo(W - 75, ly);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    if (elementsSheet) {
-      drawSpriteElementCentered(
-        ctx,
-        elementsSheet,
-        ELEMENT_RECTS.chip,
-        68,
-        522,
-        W - 136,
-        366,
-        18
-      );
-    }
-  } else if (slide.slide_number === 3) {
-    // Top-right rounded square cutout (x: 665..1012, y: 205..552)
-    drawSubtleGridAndGlow(ctx, 650, 195, 375, 370);
-    if (elementsSheet) {
-      drawSpriteElementCentered(
-        ctx,
-        elementsSheet,
-        ELEMENT_RECTS.shield,
-        665,
-        205,
-        347,
-        347,
-        18
-      );
-    }
-  } else if (slide.slide_number === 4) {
-    // Top wide rounded cutout (x: 68..1012, y: 192..624)
-    drawSubtleGridAndGlow(ctx, 56, 185, W - 112, 450);
-    // Subtle neon trend chart line behind magnifying glass
-    ctx.save();
-    ctx.strokeStyle = "rgba(190, 242, 100, 0.55)";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(90, 505);
-    ctx.lineTo(290, 445);
-    ctx.lineTo(480, 480);
-    ctx.lineTo(710, 340);
-    ctx.lineTo(960, 415);
-    ctx.stroke();
-    ctx.restore();
-
-    if (elementsSheet) {
-      drawSpriteElementCentered(
-        ctx,
-        elementsSheet,
-        ELEMENT_RECTS.search,
-        68,
-        192,
-        W - 136,
-        432,
-        20
-      );
-    }
-  } else if (slide.slide_number === 5) {
-    // Center orbital rounded cutout (x: 256..824, y: 202..626)
-    drawSubtleGridAndGlow(ctx, 240, 195, 600, 445);
-    if (elementsSheet) {
-      drawSpriteElementCentered(
-        ctx,
-        elementsSheet,
-        ELEMENT_RECTS.chat,
-        256,
-        202,
-        568,
-        424,
-        22
-      );
+  // STEP 1: Draw each slide's unique content-matched visual edge-to-edge behind its cutout window
+  if (slideVisual) {
+    if (slide.slide_number === 1) {
+      // Feathered horizontal hero window (x: 0..1080, y: 140..800)
+      drawCoverImage(ctx, slideVisual, 0, 135, W, 675);
+    } else if (slide.slide_number === 2) {
+      // Center wide rounded window (x: 64..1016, y: 518..892)
+      drawCoverImage(ctx, slideVisual, 60, 514, W - 120, 382);
+    } else if (slide.slide_number === 3) {
+      // Top-right square rounded window (x: 660..1016, y: 200..556)
+      drawCoverImage(ctx, slideVisual, 656, 196, 364, 364);
+    } else if (slide.slide_number === 4) {
+      // Top wide rounded window (x: 64..1016, y: 188..628)
+      drawCoverImage(ctx, slideVisual, 60, 184, W - 120, 448);
+    } else if (slide.slide_number === 5) {
+      // Center orbital rounded window (x: 252..828, y: 198..630)
+      drawCoverImage(ctx, slideVisual, 248, 194, 584, 440);
     }
   }
 
-  // STEP 2: Overlay the user's exact transparent PNG frame on top
+  // STEP 2: Overlay the user's exact transparent PNG frame (Tech News Logo + border + progress + footer)
   if (frameImg) {
     ctx.drawImage(frameImg, 0, 0, W, H);
   }
 
-  // STEP 3: Draw Z08-Strong Burmese + Plus Jakarta Sans English with auto-fit (ZERO "..." cutoffs)
+  // STEP 3: Draw Z06-Walone Burmese + Plus Jakarta Sans English with auto-fit (ZERO "..." cutoffs)
   if (slide.slide_number === 1) {
     drawKicker(ctx, slide.badge, 72, 805, fontFamily);
     const nextY = drawAutoFitTwoToneHeadline(
@@ -591,13 +472,64 @@ export default function DesignStudioCard({
   const [open, setOpen] = useState(false);
   const [pack, setPack] = useState<DesignPack | null>(null);
   const [slideUrls, setSlideUrls] = useState<Record<number, string>>({});
+  const [slideSeeds, setSlideSeeds] = useState<Record<number, number>>(DEFAULT_SEEDS);
+  const [refreshingSlides, setRefreshingSlides] = useState<Record<number, boolean>>({});
+  const [useOriginalHeroOnSlide1, setUseOriginalHeroOnSlide1] = useState(false);
   const [renderingSlides, setRenderingSlides] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [downloadingIndex, setDownloadingIndex] = useState<number | "all" | null>(null);
 
-  // Render all 5 exact 1080x1350 branded PNGs whenever pack updates
+  const framesRef = useRef<(HTMLImageElement | null)[]>([]);
+  const fallbackImgRef = useRef<HTMLImageElement | null>(null);
+  const originalHeroImgRef = useRef<HTMLImageElement | null>(null);
+  const seedsRef = useRef<Record<number, number>>(DEFAULT_SEEDS);
+  const hasOriginalPhoto = Boolean(httpUrl(article.image_url));
+
+  const ensureBaseAssets = useCallback(async () => {
+    if (typeof document !== "undefined" && "fonts" in document) {
+      await Promise.allSettled([
+        document.fonts.load('400 32px "CustomMyanmar"'),
+        document.fonts.load('700 54px "CustomMyanmar"'),
+        document.fonts.ready,
+      ]);
+    }
+
+    if (framesRef.current.length !== FRAME_PATHS.length) {
+      framesRef.current = await Promise.all(FRAME_PATHS.map((p) => loadImage(p)));
+    }
+    if (!fallbackImgRef.current) {
+      fallbackImgRef.current = await loadImage(getFallbackCover(article));
+    }
+    const articleUrl = httpUrl(article.image_url);
+    if (articleUrl && !originalHeroImgRef.current) {
+      originalHeroImgRef.current = await loadImage(
+        `/api/image-proxy?url=${encodeURIComponent(articleUrl)}`
+      );
+    }
+  }, [article]);
+
+  const renderSingleSlide = useCallback(
+    async (slide: DesignSlide, seed: number, forceOriginalHero = false): Promise<string> => {
+      await ensureBaseAssets();
+      const frameImg = framesRef.current[slide.slide_number - 1] ?? null;
+      const fallback = originalHeroImgRef.current ?? fallbackImgRef.current;
+
+      let slideVisual: HTMLImageElement | null = null;
+      if (slide.slide_number === 1 && forceOriginalHero && originalHeroImgRef.current) {
+        slideVisual = originalHeroImgRef.current;
+      } else {
+        const aiUrl = buildAiVisualUrl(slide, article.title, seed);
+        slideVisual = (await loadImage(aiUrl)) ?? fallback;
+      }
+
+      return renderBrandedSlide(slide, frameImg, slideVisual);
+    },
+    [article.title, ensureBaseAssets]
+  );
+
+  // Render all 5 slides in parallel (progressively updating each slide as soon as its AI visual arrives)
   useEffect(() => {
     if (!pack) return;
     let active = true;
@@ -605,39 +537,16 @@ export default function DesignStudioCard({
     async function renderAll() {
       setRenderingSlides(true);
       try {
-        if (typeof document !== "undefined" && "fonts" in document) {
-          await Promise.allSettled([
-            document.fonts.load('400 32px "CustomMyanmar"'),
-            document.fonts.load('700 54px "CustomMyanmar"'),
-            document.fonts.ready,
-          ]);
-        }
-
-        const articleUrl = httpUrl(article.image_url);
-        const [frames, elementsSheet, rawHero] = await Promise.all([
-          Promise.all(FRAME_PATHS.map((p) => loadImage(p))),
-          loadImage(ELEMENTS_SHEET_PATH),
-          articleUrl
-            ? loadImage(`/api/image-proxy?url=${encodeURIComponent(articleUrl)}`)
-            : Promise.resolve(null),
-        ]);
-
-        const heroImg = rawHero ?? (await loadImage(getFallbackCover(article)));
-
-        const urls: Record<number, string> = {};
-        for (const slide of pack!.slides) {
-          const frameImg = frames[slide.slide_number - 1] ?? null;
-          urls[slide.slide_number] = await renderBrandedSlide(
-            slide,
-            frameImg,
-            heroImg,
-            elementsSheet
-          );
-        }
-
-        if (active) {
-          setSlideUrls(urls);
-        }
+        await ensureBaseAssets();
+        await Promise.all(
+          pack!.slides.map(async (slide) => {
+            const seed = seedsRef.current[slide.slide_number] ?? slide.slide_number * 101;
+            const dataUrl = await renderSingleSlide(slide, seed, false);
+            if (active) {
+              setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
+            }
+          })
+        );
       } finally {
         if (active) setRenderingSlides(false);
       }
@@ -647,12 +556,65 @@ export default function DesignStudioCard({
     return () => {
       active = false;
     };
-  }, [article, pack]);
+  }, [ensureBaseAssets, pack, renderSingleSlide]);
+
+  async function handleRefreshSlideImage(slide: DesignSlide) {
+    if (refreshingSlides[slide.slide_number]) return;
+    const nextSeed = (slideSeeds[slide.slide_number] ?? 100) + 17 + Math.floor(Math.random() * 89);
+    const nextSeeds = { ...slideSeeds, [slide.slide_number]: nextSeed };
+    setSlideSeeds(nextSeeds);
+    seedsRef.current = nextSeeds;
+
+    if (slide.slide_number === 1 && useOriginalHeroOnSlide1) {
+      setUseOriginalHeroOnSlide1(false);
+    }
+
+    setRefreshingSlides((prev) => ({ ...prev, [slide.slide_number]: true }));
+    try {
+      const dataUrl = await renderSingleSlide(slide, nextSeed, false);
+      setSlideUrls((prev) => ({ ...prev, [slide.slide_number]: dataUrl }));
+    } finally {
+      setRefreshingSlides((prev) => ({ ...prev, [slide.slide_number]: false }));
+    }
+  }
+
+  async function handleToggleSlide1Source() {
+    if (!pack || !hasOriginalPhoto) return;
+    const slide1 = pack.slides.find((s) => s.slide_number === 1);
+    if (!slide1 || refreshingSlides[1]) return;
+
+    const nextUseOriginal = !useOriginalHeroOnSlide1;
+    setUseOriginalHeroOnSlide1(nextUseOriginal);
+    setRefreshingSlides((prev) => ({ ...prev, 1: true }));
+    try {
+      const dataUrl = await renderSingleSlide(
+        slide1,
+        slideSeeds[1] ?? DEFAULT_SEEDS[1],
+        nextUseOriginal
+      );
+      setSlideUrls((prev) => ({ ...prev, 1: dataUrl }));
+    } finally {
+      setRefreshingSlides((prev) => ({ ...prev, 1: false }));
+    }
+  }
 
   async function fetchDesignPack(regenerate = false) {
     setError(null);
     setLoading(true);
     setSlideUrls({});
+    setUseOriginalHeroOnSlide1(false);
+    if (regenerate) {
+      const freshBase = Math.floor(Math.random() * 500) + 100;
+      const freshSeeds = {
+        1: freshBase + 11,
+        2: freshBase + 22,
+        3: freshBase + 33,
+        4: freshBase + 44,
+        5: freshBase + 55,
+      };
+      setSlideSeeds(freshSeeds);
+      seedsRef.current = freshSeeds;
+    }
     try {
       const response = await fetch("/api/design-pack", {
         method: "POST",
@@ -773,7 +735,7 @@ export default function DesignStudioCard({
           <span>
             Design ထုတ်မယ် (5 Images + Emoji Content)
             <span className="ml-2 hidden rounded-full bg-lime-300/15 px-2 py-0.5 text-[10px] font-bold text-lime-300 sm:inline">
-              Custom Frames + 3D
+              AI Visuals + Logo
             </span>
           </span>
         </span>
@@ -789,7 +751,7 @@ export default function DesignStudioCard({
           {loading ? (
             <CreativeAiLoader
               title="5-Slide Carousel Design နဲ့ Emoji Content ဖန်တီးနေပါသည်..."
-              subtitle="Custom Frames + 3D Glass Elements + Z06-Walone Font (1080×1350 HD)"
+              subtitle="Content-Matched AI Visuals + Logo Frames + Z06-Walone Font (1080×1350 HD)"
             />
           ) : error ? (
             <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
@@ -808,9 +770,20 @@ export default function DesignStudioCard({
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-lime-300">
                   <Images aria-hidden="true" size={15} />
-                  <span>5 Custom Frame Carousel Images (1080×1350 HD)</span>
+                  <span>5 Content-Matched AI Slides + Logo (1080×1350 HD)</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {hasOriginalPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleSlide1Source()}
+                      disabled={Boolean(refreshingSlides[1]) || renderingSlides}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
+                    >
+                      <ImageIcon aria-hidden="true" size={13} />
+                      Slide 1: {useOriginalHeroOnSlide1 ? "Original Photo" : "AI Hook Visual"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={!allReady || downloadingIndex !== null}
@@ -826,7 +799,7 @@ export default function DesignStudioCard({
                     type="button"
                     onClick={() => void fetchDesignPack(true)}
                     disabled={loading}
-                    title="Regenerate design"
+                    title="Regenerate all slides and text"
                     className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-lime-300 hover:text-lime-300"
                   >
                     <RefreshCw aria-hidden="true" size={13} />
@@ -839,6 +812,7 @@ export default function DesignStudioCard({
               <div className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-2">
                 {pack.slides.map((slide) => {
                   const dataUrl = slideUrls[slide.slide_number];
+                  const isRefreshing = Boolean(refreshingSlides[slide.slide_number]);
 
                   return (
                     <div
@@ -851,26 +825,53 @@ export default function DesignStudioCard({
                           <img
                             src={dataUrl}
                             alt={`Slide 0${slide.slide_number}: ${slide.headline_mm}`}
-                            className="size-full object-cover"
+                            className={`size-full object-cover transition-opacity ${
+                              isRefreshing ? "opacity-45" : "opacity-100"
+                            }`}
                           />
                         ) : (
-                          <div className="shimmer-surface grid size-full place-items-center text-xs text-zinc-400">
-                            {renderingSlides
-                              ? `Rendering Slide 0${slide.slide_number}...`
-                              : "Preparing..."}
+                          <div className="shimmer-surface flex size-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-zinc-300">
+                            <Sparkles aria-hidden="true" size={18} className="animate-pulse text-lime-300" />
+                            <span>
+                              {renderingSlides
+                                ? `AI ပုံ ဖန်တီးနေသည် (0${slide.slide_number}/05)...`
+                                : "Preparing..."}
+                            </span>
+                          </div>
+                        )}
+                        {isRefreshing && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-zinc-950/60 text-xs font-semibold text-lime-300 backdrop-blur-[2px]">
+                            <RefreshCw aria-hidden="true" size={16} className="animate-spin" />
+                            <span>ပုံအသစ်ပြောင်းနေသည်...</span>
                           </div>
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!dataUrl || downloadingIndex !== null}
-                        onClick={() => handleDownloadSlide(slide.slide_number)}
-                        className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
-                      >
-                        <Download aria-hidden="true" size={13} />
-                        Download Image 0{slide.slide_number}
-                      </button>
+                      <div className="mt-2 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!dataUrl || isRefreshing || downloadingIndex !== null}
+                          onClick={() => handleDownloadSlide(slide.slide_number)}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
+                        >
+                          <Download aria-hidden="true" size={13} />
+                          Download 0{slide.slide_number}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!dataUrl || isRefreshing || renderingSlides}
+                          onClick={() => void handleRefreshSlideImage(slide)}
+                          title={`Generate a new AI visual for Slide 0${slide.slide_number}`}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-lime-300 hover:text-lime-300 disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            aria-hidden="true"
+                            size={13}
+                            className={isRefreshing ? "animate-spin" : ""}
+                          />
+                          <span>New Image</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
