@@ -6,8 +6,6 @@ import {
   Cpu,
   Globe,
   Hash,
-  Newspaper,
-  PlaySquare,
   Search,
   Smartphone,
   X,
@@ -17,9 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { matchTrackedKeywords } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type { NewsCategory } from "@/lib/types";
-import type { YouTubeVideoItem } from "@/lib/youtube";
 import ArticleCard, { type FeedArticle } from "./ArticleCard";
-import HomeVideoPanel from "./HomeVideoPanel";
 import { CreativeAiLoader, CreativeFeedSkeleton } from "./LoadingVisuals";
 
 // AI & Tech prioritized first, then Devices & Others
@@ -65,17 +61,14 @@ export default function FeedClient({
   initialDevices,
   initialHasNext = false,
   initialKeywords,
-  initialVideos = [],
 }: {
   initialAiTech?: FeedArticle[];
   initialDevices?: FeedArticle[];
   initialHasNext?: boolean;
   initialKeywords?: string[];
-  initialVideos?: YouTubeVideoItem[];
 } = {}) {
   const hasServerSeed = Array.isArray(initialAiTech) && Array.isArray(initialDevices);
   const initialKey = JSON.stringify(["all", "", 0, 0, ""]);
-  const showSplitVideos = initialVideos.length > 0;
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -411,39 +404,12 @@ export default function FeedClient({
         ))}
       </div>
 
-      {/* Mobile quick switcher between News half & Videos half */}
-      {showSplitVideos && (
-        <div className="mt-4 flex gap-2 lg:hidden">
-          <a
-            href="#home-news"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-lime-300/35 bg-lime-300/10 py-2 text-xs font-semibold text-lime-200"
-          >
-            <Newspaper aria-hidden="true" size={14} />
-            News (50%)
-          </a>
-          <a
-            href="#home-videos"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 py-2 text-xs font-semibold text-zinc-200"
-          >
-            <PlaySquare aria-hidden="true" size={14} />
-            Videos (50%)
-          </a>
-        </div>
-      )}
-
-      <div
-        className={
-          showSplitVideos
-            ? "mt-6 grid gap-8 lg:mt-7 lg:grid-cols-2 lg:items-start lg:gap-7"
-            : "mt-6 sm:mt-7"
-        }
+      <section
+        id="home-news"
+        aria-labelledby="feed-heading"
+        aria-busy={pending}
+        className="mt-6 min-w-0 sm:mt-7"
       >
-        <section
-          id="home-news"
-          aria-labelledby="feed-heading"
-          aria-busy={pending}
-          className="min-w-0"
-        >
           <div className={isCuratedHome ? "sr-only" : "mb-4 flex flex-wrap items-center justify-between gap-2"}>
             <h2
               id="feed-heading"
@@ -539,16 +505,20 @@ export default function FeedClient({
                     </button>
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {aiTechArticles.map((article, index) => (
-                      <ArticleCard
+                      <div
                         key={article.id}
-                        article={article}
-                        categoryLabel={CATEGORY_LABELS[article.category]}
-                        variant={index === 0 ? "hero" : "row"}
-                        priority={index < 3}
-                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                      />
+                        className={index === 0 ? "grid sm:col-span-2 lg:col-span-3" : "grid min-w-0"}
+                      >
+                        <ArticleCard
+                          article={article}
+                          categoryLabel={CATEGORY_LABELS[article.category]}
+                          featured={index === 0}
+                          priority={index < 3}
+                          matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                        />
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -576,31 +546,31 @@ export default function FeedClient({
                     </button>
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {deviceArticles.map((article) => (
-                      <ArticleCard
-                        key={article.id}
-                        article={article}
-                        categoryLabel={CATEGORY_LABELS[article.category]}
-                        variant="row"
-                        matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                      />
+                      <div key={article.id} className="grid min-w-0">
+                        <ArticleCard
+                          article={article}
+                          categoryLabel={CATEGORY_LABELS[article.category]}
+                          matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                        />
+                      </div>
                     ))}
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {articles.map((article, index) => (
-                <ArticleCard
-                  key={article.id}
-                  article={article}
-                  categoryLabel={CATEGORY_LABELS[article.category]}
-                  variant={index === 0 ? "hero" : "row"}
-                  priority={index < 2}
-                  matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
-                />
+                <div key={article.id} className="grid min-w-0">
+                  <ArticleCard
+                    article={article}
+                    categoryLabel={CATEGORY_LABELS[article.category]}
+                    priority={index < 3}
+                    matchedKeywords={matchTrackedKeywords(article, trackedKeywords)}
+                  />
+                </div>
               ))}
             </div>
           )}
@@ -627,14 +597,6 @@ export default function FeedClient({
             </nav>
           )}
         </section>
-
-        {/* Right Half (50%): AI, Myanmar & Global Tech Videos */}
-        {showSplitVideos && (
-          <div className="border-t border-zinc-800/80 pt-8 lg:border-t-0 lg:border-l lg:border-zinc-800/80 lg:pt-0 lg:pl-7">
-            <HomeVideoPanel initialVideos={initialVideos} />
-          </div>
-        )}
-      </div>
     </>
   );
 }

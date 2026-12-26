@@ -15,6 +15,7 @@ import {
   Wifi,
   X,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EVERYDAY_CATEGORY_LABELS,
@@ -54,6 +55,7 @@ export default function EverydayClient({
 }: {
   initialItems?: EverydayTipItem[];
 } = {}) {
+  const router = useRouter();
   const guideRef = useRef<HTMLDivElement>(null);
   const hasServerItems = Array.isArray(initialItems) && initialItems.length > 0;
 
@@ -62,7 +64,9 @@ export default function EverydayClient({
     hasServerItems ? "ready" : "loading"
   );
   const [feedRetry, setFeedRetry] = useState(0);
-  const [filter, setFilter] = useState<Filter>("all");
+  // Start with Everyday AI first
+  const [filter, setFilter] = useState<Filter>("ai_life");
+  const [openingId, setOpeningId] = useState<string | null>(null);
 
   const [topicInput, setTopicInput] = useState("");
   const [activeRequest, setActiveRequest] = useState<{
@@ -237,6 +241,47 @@ export default function EverydayClient({
       }
     }
     await handleCopyShare();
+  }
+
+  async function handleOpenArticleCard(item: EverydayTipItem) {
+    if (openingId) return;
+    setOpeningId(item.id);
+    try {
+      const res = await fetch("/api/everyday/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: item.title,
+          summary_en: item.summary_en,
+          url: item.url,
+          image_url: item.image_url,
+          source: item.source,
+          category: item.category,
+          published_at: item.published_at,
+        }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as { id?: string };
+      if (res.ok && payload.id) {
+        router.push(`/article/${payload.id}`);
+        return;
+      }
+      // Fallback to inline guide if DB open fails
+      void requestGuide({
+        title: item.title,
+        summary_en: item.summary_en,
+        url: item.url,
+        source: item.source,
+      });
+    } catch {
+      void requestGuide({
+        title: item.title,
+        summary_en: item.summary_en,
+        url: item.url,
+        source: item.source,
+      });
+    } finally {
+      setOpeningId(null);
+    }
   }
 
   const visibleItems =
@@ -503,13 +548,13 @@ export default function EverydayClient({
         )}
       </div>
 
-      {/* Category Filter Chips */}
+      {/* Category Filter Chips — AI First, then other everyday categories */}
       <div
         role="group"
         aria-label="Everyday tech categories"
         className="no-scrollbar -mx-5 mb-6 flex gap-2 overflow-x-auto border-b border-zinc-800/80 px-5 pb-4 sm:mx-0 sm:px-0"
       >
-        {(["all", "phone", "safety", "ai_life", "home_life"] as const).map((cat) => (
+        {(["ai_life", "phone", "safety", "home_life", "all"] as const).map((cat) => (
           <button
             key={cat}
             type="button"
@@ -549,36 +594,39 @@ export default function EverydayClient({
         </p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleItems.map((item) => {
+          {visibleItems.map((item, index) => {
             const Icon = CATEGORY_ICONS[item.category];
             const date = formatArticleDate(item.published_at);
             const coverSrc = httpUrl(item.image_url) || getFallbackCoverForEveryday(item.category);
-            const isSelected = activeRequest?.url === item.url;
+            const isOpening = openingId === item.id;
+            const featured = index === 0;
 
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() =>
-                  void requestGuide({
-                    title: item.title,
-                    summary_en: item.summary_en,
-                    url: item.url,
-                    source: item.source,
-                  })
-                }
-                className={`group flex min-w-0 flex-col overflow-hidden rounded-2xl border text-left transition-all active:scale-[0.99] ${
-                  isSelected
-                    ? "border-lime-300 bg-zinc-900 shadow-[0_0_24px_rgba(190,242,100,0.12)]"
-                    : "border-zinc-800/90 bg-zinc-900/70 hover:border-zinc-600"
+                disabled={openingId !== null}
+                onClick={() => void handleOpenArticleCard(item)}
+                className={`group grid min-w-0 overflow-hidden rounded-2xl border text-left transition-all active:scale-[0.99] disabled:opacity-75 ${
+                  featured
+                    ? "sm:col-span-2 md:grid-cols-[1.15fr_1fr] lg:col-span-3"
+                    : "grid-rows-[auto_1fr]"
+                } ${
+                  isOpening
+                    ? "border-lime-300 bg-zinc-900 shadow-[0_0_24px_rgba(190,242,100,0.16)]"
+                    : "border-zinc-800/90 bg-gradient-to-b from-zinc-900/90 to-zinc-900/60 hover:border-zinc-700"
                 }`}
               >
-                <div className="relative aspect-[16/9] w-full overflow-hidden bg-zinc-950">
+                <div
+                  className={`relative aspect-[16/9] w-full overflow-hidden bg-zinc-950 ${
+                    featured ? "md:aspect-auto md:min-h-72" : ""
+                  }`}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={coverSrc}
                     alt=""
-                    loading="lazy"
+                    loading={featured ? "eager" : "lazy"}
                     decoding="async"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
@@ -596,8 +644,12 @@ export default function EverydayClient({
                   </span>
                 </div>
 
-                <div className="flex flex-1 flex-col p-4">
-                  <div className="mb-1.5 flex items-center gap-1.5 text-xs text-zinc-400">
+                <div
+                  className={`flex min-w-0 flex-col p-4 sm:p-5 ${
+                    featured ? "justify-center md:p-8" : ""
+                  }`}
+                >
+                  <div className="mb-2 flex items-center gap-1.5 text-xs text-zinc-400">
                     <span className="font-medium text-zinc-300">{item.source}</span>
                     {date && (
                       <>
@@ -607,20 +659,30 @@ export default function EverydayClient({
                     )}
                   </div>
 
-                  <h3 className="line-clamp-2 text-[15.5px] leading-snug font-semibold text-zinc-100 group-hover:text-lime-200">
+                  <h3
+                    className={`font-semibold tracking-tight text-zinc-50 group-hover:text-lime-200 ${
+                      featured ? "text-xl leading-snug sm:text-3xl" : "line-clamp-2 text-[16px] leading-snug"
+                    }`}
+                  >
                     {item.title}
                   </h3>
 
                   {item.summary_en && (
-                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                    <p
+                      className={`mt-2.5 text-sm leading-relaxed text-zinc-400 ${
+                        featured ? "line-clamp-3 sm:line-clamp-4" : "line-clamp-3"
+                      }`}
+                    >
                       {item.summary_en}
                     </p>
                   )}
 
-                  <div className="mt-auto flex items-center justify-between pt-3 text-xs font-semibold text-lime-300">
-                    <span className="inline-flex items-center gap-1">
-                      <Sparkles aria-hidden="true" size={12} />
-                      မြန်မာလို ရှင်းပြ & Share Post ထုတ်မယ်
+                  <div className="mt-auto flex items-center justify-between pt-4 text-xs font-semibold text-lime-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Sparkles aria-hidden="true" size={13} />
+                      {isOpening
+                        ? "ဖွင့်နေပါသည်..."
+                        : "ဖတ်မယ် · ဘာသာပြန် · Design · Video · Voice"}
                     </span>
                   </div>
                 </div>

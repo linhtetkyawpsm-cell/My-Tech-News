@@ -5,14 +5,27 @@ import Parser from "rss-parser";
 import { httpUrl } from "./format";
 import type { EverydayCategory, EverydayTipItem } from "./everyday";
 
-const EVERYDAY_SOURCES = [
+const EVERYDAY_SOURCES: readonly {
+  name: string;
+  url: string;
+  forcedCategory?: EverydayCategory;
+}[] = [
+  {
+    name: "ZDNET AI",
+    url: "https://www.zdnet.com/topic/artificial-intelligence/rss.xml",
+    forcedCategory: "ai_life",
+  },
+  {
+    name: "Tom's Guide AI",
+    url: "https://www.tomsguide.com/feeds/tag/ai",
+    forcedCategory: "ai_life",
+  },
   { name: "How-To Geek", url: "https://www.howtogeek.com/feed/" },
   { name: "MakeUseOf", url: "https://www.makeuseof.com/feed/" },
   { name: "Tom's Guide", url: "https://www.tomsguide.com/feeds/all" },
   { name: "Lifehacker", url: "https://lifehacker.com/rss" },
-  { name: "ZDNET", url: "https://www.zdnet.com/news/rss.xml" },
   { name: "CNET", url: "https://www.cnet.com/rss/news/" },
-] as const;
+];
 
 type RssItem = {
   title?: string;
@@ -141,7 +154,7 @@ async function fetchSource(source: (typeof EVERYDAY_SOURCES)[number]): Promise<E
         url,
         image_url: extractImage(item),
         source: source.name,
-        category: classifyEverydayCategory(title, summary),
+        category: source.forcedCategory ?? classifyEverydayCategory(title, summary),
         published_at: Number.isFinite(published)
           ? new Date(published).toISOString()
           : new Date().toISOString(),
